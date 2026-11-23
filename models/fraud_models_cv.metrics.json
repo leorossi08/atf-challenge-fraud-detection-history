@@ -1,0 +1,666 @@
+{
+  "dataset_rows": 523525,
+  "raw_feature_count": 14,
+  "engineered_feature_count": 27,
+  "encoded_feature_count": 56,
+  "raw_input_columns": [
+    "datahora_transacao",
+    "nome_estabelecimento",
+    "tipo_estabelecimento",
+    "valor_transacao",
+    "nome_cliente",
+    "cidade",
+    "device_type",
+    "is_new_device",
+    "temperatura_celsius",
+    "codigo_postal",
+    "score_interno",
+    "turno",
+    "valor_categoria",
+    "cidade_regiao"
+  ],
+  "engineered_numeric_features": [
+    "valor_transacao",
+    "log_valor_transacao",
+    "is_fraud_amount_sweetspot",
+    "is_new_device_int",
+    "temperatura_celsius",
+    "score_interno",
+    "hour",
+    "month",
+    "day",
+    "dayofweek",
+    "is_weekend",
+    "hour_sin",
+    "hour_cos",
+    "regime_1_fuel_madrugada_sp_rj",
+    "regime_2_food_almoco_sul_sudeste",
+    "regime_3_ecom_dez_noite",
+    "regime_4_all_noite_tardia",
+    "in_any_fraud_regime",
+    "new_device_in_regime",
+    "mobile_new_device_in_regime"
+  ],
+  "categorical_features": [
+    "nome_estabelecimento",
+    "tipo_estabelecimento",
+    "cidade",
+    "device_type",
+    "turno",
+    "valor_categoria",
+    "cidade_regiao"
+  ],
+  "class_counts": {
+    "0": 503040,
+    "1": 20485
+  },
+  "split_rows": {
+    "development": 418820,
+    "test": 104705
+  },
+  "cross_validation": {
+    "strategy": "stratified_k_fold",
+    "fold_count": 5,
+    "development_rows_per_fold": 83764,
+    "seed": 2026,
+    "threshold": 0.5,
+    "metrics": {
+      "logistic_regression": {
+        "average_precision": {
+          "mean": 0.6866880438082956,
+          "std": 0.004047880940354389,
+          "folds": [
+            0.6852834390140996,
+            0.6858213302327665,
+            0.6881698169006087,
+            0.6932753624144086,
+            0.680890270479595
+          ]
+        },
+        "roc_auc": {
+          "mean": 0.9849803196432984,
+          "std": 0.000263815089514842,
+          "folds": [
+            0.9847957789182945,
+            0.9849130843515277,
+            0.9847758947675361,
+            0.9854943982238953,
+            0.9849224419552378
+          ]
+        },
+        "precision_at_0_5": {
+          "mean": 0.705944888128059,
+          "std": 0.004523944785471757,
+          "folds": [
+            0.7004830917874396,
+            0.7022058823529411,
+            0.7098360655737705,
+            0.7124260355029586,
+            0.7047733654231849
+          ]
+        },
+        "recall_at_0_5": {
+          "mean": 0.5341705636731165,
+          "std": 0.009174573248692027,
+          "folds": [
+            0.5309734513274337,
+            0.5245651510527922,
+            0.5283709579011593,
+            0.5509456985967053,
+            0.5359975594874924
+          ]
+        },
+        "f1_at_0_5": {
+          "mean": 0.6081329088462636,
+          "std": 0.007149733039404523,
+          "folds": [
+            0.604061794827287,
+            0.6005240174672489,
+            0.6058062259531305,
+            0.6213659040082573,
+            0.6089066019753943
+          ]
+        }
+      },
+      "xgboost": {
+        "average_precision": {
+          "mean": 0.6846564227256979,
+          "std": 0.005798916687918973,
+          "folds": [
+            0.6859359856394945,
+            0.6758735361121911,
+            0.6864339947932346,
+            0.6934272980728904,
+            0.6816112990106791
+          ]
+        },
+        "roc_auc": {
+          "mean": 0.9848740035293142,
+          "std": 0.00029326577326321606,
+          "folds": [
+            0.9849119829543604,
+            0.9845630485784889,
+            0.9846107903940547,
+            0.9853858788639975,
+            0.9848983168556692
+          ]
+        },
+        "precision_at_0_5": {
+          "mean": 0.6964043862947991,
+          "std": 0.005855788792839553,
+          "folds": [
+            0.7057177129148341,
+            0.6953822273961972,
+            0.6960438699569135,
+            0.6975425330812854,
+            0.6873355881247651
+          ]
+        },
+        "recall_at_0_5": {
+          "mean": 0.5496696427091923,
+          "std": 0.0092747788285715,
+          "folds": [
+            0.5386023802258163,
+            0.5468416234360696,
+            0.5420988407565589,
+            0.562843197071385,
+            0.5579621720561317
+          ]
+        },
+        "f1_at_0_5": {
+          "mean": 0.6143187297231231,
+          "std": 0.004834668736361916,
+          "folds": [
+            0.6109380408445829,
+            0.612230953194397,
+            0.6095009432344366,
+            0.6229951038325173,
+            0.6159286075096818
+          ]
+        }
+      },
+      "lightgbm": {
+        "average_precision": {
+          "mean": 0.687799897417265,
+          "std": 0.004857724066627929,
+          "folds": [
+            0.6904813847003043,
+            0.6811534448556759,
+            0.6867408924303362,
+            0.6954538704758155,
+            0.6851698946241929
+          ]
+        },
+        "roc_auc": {
+          "mean": 0.9850518012222189,
+          "std": 0.000277703385697842,
+          "folds": [
+            0.9851001398835065,
+            0.9848293667926648,
+            0.9847895511279046,
+            0.9855613572198073,
+            0.9849785910872111
+          ]
+        },
+        "precision_at_0_5": {
+          "mean": 0.698842160270131,
+          "std": 0.005813993073422402,
+          "folds": [
+            0.7065346534653465,
+            0.6955684007707129,
+            0.6993309720582448,
+            0.7029777610252544,
+            0.6897990140310959
+          ]
+        },
+        "recall_at_0_5": {
+          "mean": 0.5522327766340849,
+          "std": 0.009513444178314085,
+          "folds": [
+            0.5444003661885871,
+            0.5508086664632286,
+            0.5420988407565589,
+            0.5689444783404515,
+            0.5549115314215985
+          ]
+        },
+        "f1_at_0_5": {
+          "mean": 0.6168891468435638,
+          "std": 0.0062190827371293314,
+          "folds": [
+            0.61496035849707,
+            0.6147820163487738,
+            0.6107578621756315,
+            0.6288990052267746,
+            0.6150464919695688
+          ]
+        }
+      }
+    }
+  },
+  "test_metrics_at_threshold_0_5": {
+    "logistic_regression": {
+      "average_precision": 0.6962513994740507,
+      "roc_auc": 0.985556430522147,
+      "brier_score": 0.01836851876650604,
+      "precision": 0.7185398655139289,
+      "recall": 0.5477178423236515,
+      "f1": 0.621606648199446,
+      "specificity": 0.9912631202290076,
+      "false_positive_rate": 0.008736879770992367,
+      "confusion_matrix_labels_0_1": [
+        [
+          99729,
+          879
+        ],
+        [
+          1853,
+          2244
+        ]
+      ]
+    },
+    "xgboost": {
+      "average_precision": 0.6904617241326442,
+      "roc_auc": 0.9854440530012962,
+      "brier_score": 0.018473509699106216,
+      "precision": 0.7,
+      "recall": 0.5569929216499878,
+      "f1": 0.6203615604186489,
+      "specificity": 0.9902791030534351,
+      "false_positive_rate": 0.009720896946564885,
+      "confusion_matrix_labels_0_1": [
+        [
+          99630,
+          978
+        ],
+        [
+          1815,
+          2282
+        ]
+      ]
+    },
+    "lightgbm": {
+      "average_precision": 0.691832011818687,
+      "roc_auc": 0.9855911086224265,
+      "brier_score": 0.01839629474760783,
+      "precision": 0.7047970479704797,
+      "recall": 0.5594337319990237,
+      "f1": 0.6237583344672745,
+      "specificity": 0.9904580152671756,
+      "false_positive_rate": 0.009541984732824428,
+      "confusion_matrix_labels_0_1": [
+        [
+          99648,
+          960
+        ],
+        [
+          1805,
+          2292
+        ]
+      ]
+    }
+  },
+  "test_metrics_at_optimal_f1_threshold": {
+    "logistic_regression": {
+      "threshold": 0.3167429974485499,
+      "average_precision": 0.6962513994740507,
+      "roc_auc": 0.985556430522147,
+      "brier_score": 0.01836851876650604,
+      "precision": 0.590108803165183,
+      "recall": 0.728093727117403,
+      "f1": 0.6518793706293706,
+      "specificity": 0.9794052162849872,
+      "false_positive_rate": 0.02059478371501272,
+      "confusion_matrix_labels_0_1": [
+        [
+          98536,
+          2072
+        ],
+        [
+          1114,
+          2983
+        ]
+      ]
+    },
+    "xgboost": {
+      "threshold": 0.31413641571998596,
+      "average_precision": 0.6904617241326442,
+      "roc_auc": 0.9854440530012962,
+      "brier_score": 0.018473509699106216,
+      "precision": 0.5938751000800641,
+      "recall": 0.7241884305589456,
+      "f1": 0.6525899043220059,
+      "specificity": 0.9798326176844784,
+      "false_positive_rate": 0.020167382315521627,
+      "confusion_matrix_labels_0_1": [
+        [
+          98579,
+          2029
+        ],
+        [
+          1130,
+          2967
+        ]
+      ]
+    },
+    "lightgbm": {
+      "threshold": 0.31581698579301387,
+      "average_precision": 0.691832011818687,
+      "roc_auc": 0.9855911086224265,
+      "brier_score": 0.01839629474760783,
+      "precision": 0.6045128205128205,
+      "recall": 0.7193068098608738,
+      "f1": 0.6569326794471689,
+      "specificity": 0.9808365139949109,
+      "false_positive_rate": 0.019163486005089058,
+      "confusion_matrix_labels_0_1": [
+        [
+          98680,
+          1928
+        ],
+        [
+          1150,
+          2947
+        ]
+      ]
+    }
+  },
+  "bootstrap_95ci_test": {
+    "logistic_regression": {
+      "average_precision_95ci": [
+        0.6833146466444276,
+        0.7116526959508511
+      ],
+      "roc_auc_95ci": [
+        0.9848592904227531,
+        0.9862929514957091
+      ],
+      "f1_95ci": [
+        0.6076589150582205,
+        0.6351049575779671
+      ]
+    },
+    "xgboost": {
+      "average_precision_95ci": [
+        0.6762623975415165,
+        0.7066436973206622
+      ],
+      "roc_auc_95ci": [
+        0.9847601196701625,
+        0.986134558643923
+      ],
+      "f1_95ci": [
+        0.6076529406639696,
+        0.6345660903023916
+      ]
+    },
+    "lightgbm": {
+      "average_precision_95ci": [
+        0.677805808696663,
+        0.707533183063036
+      ],
+      "roc_auc_95ci": [
+        0.9849227866896242,
+        0.9862713212953944
+      ],
+      "f1_95ci": [
+        0.6112959895741731,
+        0.6376555518553041
+      ]
+    }
+  },
+  "slice_analysis_xgboost_test": {
+    "cidade_regiao": {
+      "Nordeste": {
+        "count": 29779,
+        "fraud_count": 768,
+        "fraud_rate": 0.025789986231908393,
+        "precision_at_0_5": 0.6962699822380106,
+        "recall_at_0_5": 0.5104166666666666,
+        "f1_at_0_5": 0.5890308039068369
+      },
+      "Sudeste": {
+        "count": 44806,
+        "fraud_count": 2171,
+        "fraud_rate": 0.04845333214301656,
+        "precision_at_0_5": 0.7055492638731596,
+        "recall_at_0_5": 0.573929064947029,
+        "f1_at_0_5": 0.6329692659385319
+      },
+      "Sul": {
+        "count": 30120,
+        "fraud_count": 1158,
+        "fraud_rate": 0.038446215139442234,
+        "precision_at_0_5": 0.6917293233082706,
+        "recall_at_0_5": 0.5561312607944733,
+        "f1_at_0_5": 0.6165629487793203
+      }
+    },
+    "device_type": {
+      "desktop": {
+        "count": 36219,
+        "fraud_count": 1048,
+        "fraud_rate": 0.028935089317761394,
+        "precision_at_0_5": 0.6588072122052705,
+        "recall_at_0_5": 0.4532442748091603,
+        "f1_at_0_5": 0.5370265686828717
+      },
+      "mobile": {
+        "count": 58339,
+        "fraud_count": 2840,
+        "fraud_rate": 0.04868098527571607,
+        "precision_at_0_5": 0.716374269005848,
+        "recall_at_0_5": 0.6038732394366197,
+        "f1_at_0_5": 0.6553305311425296
+      },
+      "tablet": {
+        "count": 10147,
+        "fraud_count": 209,
+        "fraud_rate": 0.020597220853454223,
+        "precision_at_0_5": 0.6344827586206897,
+        "recall_at_0_5": 0.44019138755980863,
+        "f1_at_0_5": 0.519774011299435
+      }
+    },
+    "tipo_estabelecimento": {
+      "E-commerce": {
+        "count": 21112,
+        "fraud_count": 649,
+        "fraud_rate": 0.030740810913224708,
+        "precision_at_0_5": 0.6958174904942965,
+        "recall_at_0_5": 0.5639445300462249,
+        "f1_at_0_5": 0.6229787234042553
+      },
+      "Food & Beverage": {
+        "count": 20747,
+        "fraud_count": 1351,
+        "fraud_rate": 0.06511784836361884,
+        "precision_at_0_5": 0.6881625441696113,
+        "recall_at_0_5": 0.5766099185788305,
+        "f1_at_0_5": 0.6274667740636327
+      },
+      "Fuel": {
+        "count": 10380,
+        "fraud_count": 809,
+        "fraud_rate": 0.0779383429672447,
+        "precision_at_0_5": 0.7204783258594918,
+        "recall_at_0_5": 0.595797280593325,
+        "f1_at_0_5": 0.652232746955345
+      },
+      "Pharmacy": {
+        "count": 10505,
+        "fraud_count": 240,
+        "fraud_rate": 0.02284626368396002,
+        "precision_at_0_5": 0.7329545454545454,
+        "recall_at_0_5": 0.5375,
+        "f1_at_0_5": 0.6201923076923077
+      },
+      "Retail": {
+        "count": 21047,
+        "fraud_count": 535,
+        "fraud_rate": 0.02541929966265976,
+        "precision_at_0_5": 0.7,
+        "recall_at_0_5": 0.5233644859813084,
+        "f1_at_0_5": 0.5989304812834224
+      },
+      "Supermarket": {
+        "count": 20914,
+        "fraud_count": 513,
+        "fraud_rate": 0.024529023620541265,
+        "precision_at_0_5": 0.6890756302521008,
+        "recall_at_0_5": 0.47953216374269003,
+        "f1_at_0_5": 0.5655172413793104
+      }
+    },
+    "turno": {
+      "madrugada": {
+        "count": 26213,
+        "fraud_count": 379,
+        "fraud_rate": 0.014458474802578874,
+        "precision_at_0_5": 0.7545454545454545,
+        "recall_at_0_5": 0.6569920844327177,
+        "f1_at_0_5": 0.7023977433004231
+      },
+      "manha": {
+        "count": 25952,
+        "fraud_count": 173,
+        "fraud_rate": 0.006666152897657213,
+        "precision_at_0_5": 0.7328767123287672,
+        "recall_at_0_5": 0.6184971098265896,
+        "f1_at_0_5": 0.670846394984326
+      },
+      "noite": {
+        "count": 26390,
+        "fraud_count": 2691,
+        "fraud_rate": 0.10197044334975369,
+        "precision_at_0_5": 0.6862745098039216,
+        "recall_at_0_5": 0.5072463768115942,
+        "f1_at_0_5": 0.5833333333333334
+      },
+      "tarde": {
+        "count": 26150,
+        "fraud_count": 854,
+        "fraud_rate": 0.03265774378585086,
+        "precision_at_0_5": 0.7056603773584905,
+        "recall_at_0_5": 0.6569086651053864,
+        "f1_at_0_5": 0.6804123711340206
+      }
+    }
+  },
+  "top_feature_importances_xgboost": [
+    {
+      "feature": "in_any_fraud_regime",
+      "importance": 0.4387027621269226
+    },
+    {
+      "feature": "new_device_in_regime",
+      "importance": 0.2651068866252899
+    },
+    {
+      "feature": "regime_2_food_almoco_sul_sudeste",
+      "importance": 0.079379141330719
+    },
+    {
+      "feature": "regime_1_fuel_madrugada_sp_rj",
+      "importance": 0.060968201607465744
+    },
+    {
+      "feature": "is_fraud_amount_sweetspot",
+      "importance": 0.057371336966753006
+    },
+    {
+      "feature": "is_new_device_int",
+      "importance": 0.022167056798934937
+    },
+    {
+      "feature": "valor_categoria_medio",
+      "importance": 0.014699496328830719
+    },
+    {
+      "feature": "regime_3_ecom_dez_noite",
+      "importance": 0.011997051537036896
+    },
+    {
+      "feature": "hour",
+      "importance": 0.007644281256943941
+    },
+    {
+      "feature": "regime_4_all_noite_tardia",
+      "importance": 0.004798658657819033
+    },
+    {
+      "feature": "device_type_mobile",
+      "importance": 0.003724370151758194
+    },
+    {
+      "feature": "mobile_new_device_in_regime",
+      "importance": 0.0030495040118694305
+    },
+    {
+      "feature": "turno_noite",
+      "importance": 0.0022670933976769447
+    },
+    {
+      "feature": "nome_estabelecimento_Gas Station",
+      "importance": 0.001920244307257235
+    },
+    {
+      "feature": "tipo_estabelecimento_E-commerce",
+      "importance": 0.0016865930519998074
+    },
+    {
+      "feature": "log_valor_transacao",
+      "importance": 0.0011972784996032715
+    },
+    {
+      "feature": "valor_transacao",
+      "importance": 0.0011967506725341082
+    },
+    {
+      "feature": "valor_categoria_alto",
+      "importance": 0.0011082811979576945
+    },
+    {
+      "feature": "cidade_regiao_Sudeste",
+      "importance": 0.001081604976207018
+    },
+    {
+      "feature": "nome_estabelecimento_Online Shop 2",
+      "importance": 0.0009661050862632692
+    }
+  ],
+  "january_2026_forecast": {
+    "total_transactions": 44451,
+    "flagged_at_0_50": 1314,
+    "flagged_rate_at_0_50": 0.02956063980562867,
+    "flagged_at_optimal_f1": 2018,
+    "flagged_rate_at_optimal_f1": 0.04539830375019684,
+    "optimal_f1_threshold": 0.31413641571998596,
+    "expected_fraud_volume_sum_probs": 1681.3468017578125,
+    "expected_fraud_rate_mean_prob": 0.03782472386956215,
+    "amount_flagged_at_0_50_brl": 40298.2,
+    "amount_flagged_at_optimal_brl": 61274.61,
+    "risk_tier_counts": {
+      "BAIXO": 40320,
+      "MODERADO": 2357,
+      "ALTO": 906,
+      "CRITICO": 868
+    }
+  },
+  "n_estimators": 260,
+  "seed": 2026,
+  "execution_environment": {
+    "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+    "processor": "x86_64",
+    "python": "3.13.18"
+  },
+  "versions": {
+    "python": "3.13.18",
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "scikit_learn": "1.9.1",
+    "xgboost": "3.4.1",
+    "lightgbm": "4.7.0",
+    "joblib": "1.6.0"
+  }
+}
