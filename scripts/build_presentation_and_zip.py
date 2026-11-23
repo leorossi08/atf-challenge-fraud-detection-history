@@ -590,6 +590,8 @@ def build_zip():
         files_to_pack.append((BASE_DIR / "README.md", "documentacao_extra/README_Arquitetura_Kafka_Dashboard.md"))
     if (BASE_DIR / "ARCHITECTURE.md").is_file():
         files_to_pack.append((BASE_DIR / "ARCHITECTURE.md", "documentacao_extra/ARCHITECTURE_Diagramas.md"))
+    if (BASE_DIR / "avaliação-modelos.md").is_file():
+        files_to_pack.append((BASE_DIR / "avaliação-modelos.md", "documentacao_extra/avaliacao-modelos.md"))
     if (BASE_DIR / "run.md").is_file():
         files_to_pack.append((BASE_DIR / "run.md", "documentacao_extra/Guia_Execucao_Demo.md"))
 
