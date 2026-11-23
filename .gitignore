@@ -1,0 +1,46 @@
+# Compiled class files
+*.class
+
+# Logs and crash reports
+*.log
+hs_err_pid*
+replay_pid*
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Java/Maven/Gradle build output
+target/
+build/
+out/
+dist/
+*.jar
+*.war
+*.nar
+*.ear
+*.tar.gz
+*.rar
+
+# IDE and OS files
+.idea/
+.vscode/
+.DS_Store
+*.iml
+
+# JavaScript/TypeScript dependencies and build caches
+node_modules/
+.vite/
+coverage/
+*.tsbuildinfo
+
+# Raw training dataset (keep deliverables and models tracked)
+data/transacoes_historico_2025.csv
+
+# Environment files
+.env
+.env.*
+!.env.example
