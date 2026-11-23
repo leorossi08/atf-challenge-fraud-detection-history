@@ -46,7 +46,7 @@ services:
       context: .
       dockerfile: services/ml-inference-service/Dockerfile
     environment:
-      FRAUD_MODEL: ${FRAUD_MODEL:-xgboost}
+      FRAUD_MODEL: ${FRAUD_MODEL:-lightgbm}
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:

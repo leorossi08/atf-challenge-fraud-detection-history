@@ -10,14 +10,23 @@ import {
   Clock3,
   Database,
   Fingerprint,
+  Fuel,
   Gauge,
+  Globe,
   MapPin,
+  Monitor,
+  Pill,
   Plus,
   RefreshCw,
   Search,
+  ShieldAlert,
   ShieldCheck,
+  ShoppingBag,
+  ShoppingCart,
   Smartphone,
   Store,
+  Tablet,
+  Utensils,
   X,
 } from "lucide-react";
 
@@ -51,11 +60,13 @@ interface MetricSummary {
 
 interface ModelMetrics {
   active_model: string;
+  champion_model?: string;
   cross_validation: {
     fold_count: number;
     metrics: Record<string, Record<string, MetricSummary>>;
   };
   test_metrics_at_threshold_0_5: Record<string, Record<string, number>>;
+  operational_tradeoffs?: Record<string, { train_time_sec: number; artifact_size_kb: number; p50_ms: number; p95_ms: number }>;
   january_2026_forecast?: {
     total_transactions: number;
     flagged_at_0_50: number;
@@ -109,7 +120,7 @@ function formatDate(value: string) {
 }
 
 function formatMoney(value: number) {
-  return new Intl.NumberFormat("en-US", {
+  return new Intl.NumberFormat("pt-BR", {
     style: "currency",
     currency: "BRL",
   }).format(value);
@@ -130,6 +141,32 @@ function inferShiftAndCategory(hour: number, amount: number) {
   const valor_categoria =
     amount < 25.0 ? "baixo" : amount <= 80.0 ? "medio" : "alto";
   return { turno, valor_categoria };
+}
+
+function DeviceIcon({ deviceType }: { deviceType?: string }) {
+  const norm = (deviceType ?? "mobile").toLowerCase();
+  if (norm === "desktop") return <Monitor size={13} aria-label="Desktop" />;
+  if (norm === "tablet") return <Tablet size={13} aria-label="Tablet" />;
+  return <Smartphone size={13} aria-label="Mobile" />;
+}
+
+function CategoryIcon({ category }: { category?: string }) {
+  switch (category) {
+    case "Fuel":
+      return <Fuel size={13} />;
+    case "Food & Beverage":
+      return <Utensils size={13} />;
+    case "E-commerce":
+      return <Globe size={13} />;
+    case "Pharmacy":
+      return <Pill size={13} />;
+    case "Supermarket":
+      return <ShoppingCart size={13} />;
+    case "Retail":
+      return <ShoppingBag size={13} />;
+    default:
+      return <Store size={13} />;
+  }
 }
 
 function App() {
@@ -198,7 +235,8 @@ function App() {
       transaction.transactionId.toLowerCase().includes(normalizedQuery) ||
       transaction.cardId.toLowerCase().includes(normalizedQuery) ||
       (transaction.nome_estabelecimento ?? "").toLowerCase().includes(normalizedQuery) ||
-      (transaction.cidade ?? "").toLowerCase().includes(normalizedQuery);
+      (transaction.cidade ?? "").toLowerCase().includes(normalizedQuery) ||
+      (transaction.device_type ?? "").toLowerCase().includes(normalizedQuery);
     return matchesFilter && matchesQuery;
   });
 
@@ -279,30 +317,30 @@ function App() {
         <div className="brand-mark"><ShieldCheck size={21} strokeWidth={2.2} /></div>
         <nav className="rail-nav">
           <a className="rail-link active" href="#overview" aria-label="Overview" title="Overview"><Activity size={19} /></a>
+          <a className="rail-link" href="#data-status" aria-label="Live Queue" title="Live Queue"><Database size={19} /></a>
           <a className="rail-link" href="#model-quality" aria-label="Model quality" title="Model quality"><Gauge size={19} /></a>
-          <a className="rail-link" href="#data-status" aria-label="Data status" title="Data status"><Database size={19} /></a>
         </nav>
         <div className="rail-bottom">
-          <div className="avatar" aria-label="ATF Case environment">ATF</div>
+          <div className="avatar" aria-label="Artefact Data & AI Case">ATF</div>
         </div>
       </aside>
 
       <main className="workspace" id="overview">
         <header className="topbar">
-          <div className="breadcrumb"><span>Risk systems</span><ChevronRight size={14} /><strong>Fraud operations · Case Jan-2026</strong></div>
+          <div className="breadcrumb"><span>ARTEFACT · Risk Systems</span><ChevronRight size={14} /><strong>Fraud Operations · Case Jan-2026</strong></div>
           <div className="topbar-right">
-            <span className="environment"><span className="environment-dot" /> KAFKA + ML PIPELINE</span>
+            <span className="environment"><span className="environment-dot" /> KAFKA + ML STREAMING</span>
             <span className="topbar-divider" />
-            <span className="updated-label"><Clock3 size={14} /> Refreshes every 5 seconds</span>
+            <span className="updated-label"><Clock3 size={14} /> Refreshes every 5s</span>
           </div>
         </header>
 
         <div className="page-content">
           <section className="page-heading">
             <div>
-              <div className="eyebrow"><span className="eyebrow-rule" /> TRANSACTION MONITORING · ATF CASE</div>
+              <div className="eyebrow"><span className="eyebrow-rule" /> ARTEFACT DATA & AI · REAL-TIME MONITORING</div>
               <h1>Fraud operations</h1>
-              <p className="page-subtitle">Real-time Kafka event streaming and ML classification for Brazilian merchant transactions (2025–Jan/2026).</p>
+              <p className="page-subtitle">Event-driven Kafka classification and ML benchmark across Brazilian merchant transactions (2025–Jan/2026).</p>
             </div>
             <button className="primary-button" onClick={() => setIsDialogOpen(true)} type="button"><Plus size={17} /> New demo transaction</button>
           </section>
@@ -318,7 +356,7 @@ function App() {
             <article className="metric-block">
               <div className="metric-top"><span>Transactions in view</span><Activity size={17} /></div>
               <strong>{transactions.length}</strong>
-              <small><span className="metric-neutral"><Database size={12} /> Latest 100 records</span></small>
+              <small><span className="metric-neutral"><Database size={12} /> Latest 100 Kafka events</span></small>
             </article>
             <article className="metric-block">
               <div className="metric-top"><span>Awaiting analysis</span><Clock3 size={17} /></div>
@@ -326,7 +364,7 @@ function App() {
               <small><span className="metric-neutral">Queued or processing</span></small>
             </article>
             <article className="metric-block risk-metric">
-              <div className="metric-top"><span>Fraud flagged</span><AlertTriangle size={17} /></div>
+              <div className="metric-top"><span>Fraud flagged</span><ShieldAlert size={17} /></div>
               <strong>{fraudCount}</strong>
               <small><span className="metric-risk"><ArrowUpRight size={13} /> Confirmed model flags</span></small>
             </article>
@@ -352,7 +390,7 @@ function App() {
                   </button>
                 ))}
               </div>
-              <label className="search-field"><Search size={15} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search ID, client, city..." aria-label="Search by transaction or card ID" /></label>
+              <label className="search-field"><Search size={15} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search ID, client, city, device..." aria-label="Search by transaction or card ID" /></label>
             </div>
 
             <div className="table-layout">
@@ -366,8 +404,14 @@ function App() {
                       }}>
                         <td><span className="transaction-id">{transaction.transactionId}</span></td>
                         <td><span className="card-id"><Fingerprint size={13} /> {maskCardReference(transaction.cardId)}</span></td>
-                        <td><span className="card-id"><Store size={12} /> {transaction.nome_estabelecimento ?? "Merchant"} · {transaction.cidade ?? "BR"}</span></td>
-                        <td><span className="card-id"><Smartphone size={12} /> {transaction.device_type ?? "mobile"}{transaction.is_new_device ? " (new)" : ""}</span></td>
+                        <td><span className="card-id"><CategoryIcon category={transaction.tipo_estabelecimento} /> {transaction.nome_estabelecimento ?? "Merchant"} · {transaction.cidade ?? "BR"}</span></td>
+                        <td>
+                          <span className={`device-pill${transaction.is_new_device ? " new-dev" : ""}`}>
+                            <DeviceIcon deviceType={transaction.device_type} />
+                            {(transaction.device_type ?? "mobile")}
+                            {transaction.is_new_device ? " · NEW" : ""}
+                          </span>
+                        </td>
                         <td className="amount-cell">{formatMoney(transaction.amount)}</td>
                         <td><StatusBadge status={transaction.status} isFraud={transaction.isFraud} /></td>
                         <td>{transaction.fraudProbability === null ? <span className="muted-value">--</span> : (
@@ -389,39 +433,42 @@ function App() {
                     <div className="detail-icon"><Fingerprint size={18} /></div>
                     <span className="section-kicker">RECORD INSPECTOR</span>
                     <h3>Select a transaction</h3>
-                    <p>Its lifecycle, contextual features, score, and timestamps will appear here.</p>
+                    <p>Its lifecycle, device channel, merchant category, score, and timestamps will appear here.</p>
                   </div>
                 )}
               </aside>
             </div>
-            <div className="table-footer"><span>Showing {visibleTransactions.length} of {transactions.length} records</span><span><span className="live-dot" /> Polling gateway</span></div>
+            <div className="table-footer"><span>Showing {visibleTransactions.length} of {transactions.length} records</span><span><span className="live-dot" /> Polling Kafka gateway</span></div>
           </section>
 
           <section className="model-section" id="model-quality">
             <div className="section-heading model-heading">
-              <div><div className="section-kicker">MODEL CARD · 2025 HOLDOUT & JAN-2026 FORECAST</div><h2>Model quality</h2></div>
-              <div className="model-chip"><span className="model-chip-dot" /> {metrics?.active_model.replaceAll("_", " ") ?? "Model"} · active</div>
+              <div><div className="section-kicker">MODEL CARD · 8-MODEL BENCHMARK & JAN-2026 FORECAST</div><h2>Model quality</h2></div>
+              <div className="model-chip"><span className="model-chip-dot" /> {(metrics?.active_model ?? "Model").replaceAll("_", " ")} · active</div>
             </div>
             {metrics ? (
               <>
                 <div className="model-summary">
                   <div><span>Validation strategy</span><strong>{metrics.cross_validation.fold_count}-fold stratified CV</strong></div>
-                  <div><span>Decision threshold</span><strong>0.50 (Optimal F1: {metrics.january_2026_forecast ? metrics.january_2026_forecast.optimal_f1_threshold.toFixed(2) : "0.33"})</strong></div>
-                  <div><span>Evaluation split</span><strong>Untouched 20% holdout (104.7k rows)</strong></div>
+                  <div><span>Decision threshold</span><strong>0.50 (Optimal F1: {metrics.january_2026_forecast ? metrics.january_2026_forecast.optimal_f1_threshold.toFixed(2) : "0.31"})</strong></div>
+                  <div><span>Evaluation split</span><strong>20% holdout + Nov–Dec chrono</strong></div>
                   <div><span>Jan-2026 batch scored</span><strong>{metrics.january_2026_forecast ? `${metrics.january_2026_forecast.flagged_at_0_50.toLocaleString()} / ${metrics.january_2026_forecast.total_transactions.toLocaleString()} flagged` : "44,451 transactions"}</strong></div>
                 </div>
                 <div className="quality-table-wrap">
                   <table className="quality-table">
-                    <thead><tr><th>Model</th><th>CV PR-AUC</th><th>CV precision</th><th>CV recall</th><th>Holdout PR-AUC</th><th>Holdout F1</th></tr></thead>
+                    <thead><tr><th>Model</th><th>CV PR-AUC</th><th>CV precision</th><th>CV recall</th><th>Holdout PR-AUC</th><th>Holdout F1</th><th>Latency p50</th></tr></thead>
                     <tbody>{Object.entries(metrics.cross_validation.metrics).map(([name, values]) => {
                       const test = metrics.test_metrics_at_threshold_0_5[name];
-                      return <tr key={name}>
-                        <td className="model-name">{name.replaceAll("_", " ")}</td>
+                      const ops = metrics.operational_tradeoffs?.[name];
+                      const isChampion = name === metrics.champion_model || name === metrics.active_model;
+                      return <tr key={name} className={isChampion ? "champion-row" : ""}>
+                        <td className="model-name">{name.replaceAll("_", " ")}{isChampion ? " ★" : ""}</td>
                         <td>{values.average_precision.mean.toFixed(3)} <span className="std-value">± {values.average_precision.std.toFixed(3)}</span></td>
                         <td>{values.precision_at_0_5.mean.toFixed(3)} <span className="std-value">± {values.precision_at_0_5.std.toFixed(3)}</span></td>
                         <td>{values.recall_at_0_5.mean.toFixed(3)} <span className="std-value">± {values.recall_at_0_5.std.toFixed(3)}</span></td>
                         <td>{test.average_precision.toFixed(3)}</td>
                         <td>{test.f1.toFixed(3)}</td>
+                        <td>{ops ? `${ops.p50_ms.toFixed(1)} ms` : "--"}</td>
                       </tr>;
                     })}</tbody>
                   </table>
@@ -431,7 +478,7 @@ function App() {
             ) : <div className="metrics-unavailable"><AlertTriangle size={17} /><span>Model metrics are unavailable. Check the inference service and its training report.</span></div>}
           </section>
 
-          <footer className="page-footer"><span>ATF Fraud Detection Case · Event-Driven Architecture</span><span>Local portfolio environment · Kafka remains private</span></footer>
+          <footer className="page-footer"><span>ARTEFACT · Fraud Detection Case · Event-Driven Architecture</span><span>Local portfolio environment · Kafka remains private</span></footer>
         </div>
       </main>
 
@@ -448,20 +495,20 @@ function App() {
             <form onSubmit={(event) => void submitTransaction(event)}>
               <label className="form-label">Transaction ID <span>Optional</span><input value={transactionId} onChange={(event) => setTransactionId(event.target.value)} placeholder="Generated if blank" maxLength={100} /></label>
               <label className="form-label">Client / Card reference<input value={cardId} onChange={(event) => setCardId(event.target.value)} placeholder="e.g. card-demo-01" required maxLength={100} /></label>
-              <label className="form-label">Amount (BRL)<div className="currency-input"><span>$</span><input type="number" value={amount} onChange={(event) => setAmount(event.target.value)} min="0" step="0.01" required /></div></label>
+              <label className="form-label">Amount (BRL)<div className="currency-input"><span>R$</span><input type="number" value={amount} onChange={(event) => setAmount(event.target.value)} min="0" step="0.01" required /></div></label>
               <label className="form-label">Merchant
-                <select value={merchantName} onChange={(e) => setMerchantName(e.target.value)} style={{ height: "36px", border: "1px solid #dfe5df", borderRadius: "5px", padding: "0 8px", background: "white", fontSize: "11px" }}>
+                <select value={merchantName} onChange={(e) => setMerchantName(e.target.value)}>
                   {ESTABLISHMENTS.map((e) => <option key={e.name} value={e.name}>{e.name} ({e.type})</option>)}
                 </select>
               </label>
               <label className="form-label">City & Region
-                <select value={cityName} onChange={(e) => setCityName(e.target.value)} style={{ height: "36px", border: "1px solid #dfe5df", borderRadius: "5px", padding: "0 8px", background: "white", fontSize: "11px" }}>
+                <select value={cityName} onChange={(e) => setCityName(e.target.value)}>
                   {CITIES.map((c) => <option key={c.city} value={c.city}>{c.city} ({c.region})</option>)}
                 </select>
               </label>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
                 <label className="form-label">Device Type
-                  <select value={deviceType} onChange={(e) => setDeviceType(e.target.value)} style={{ height: "36px", border: "1px solid #dfe5df", borderRadius: "5px", padding: "0 8px", background: "white", fontSize: "11px" }}>
+                  <select value={deviceType} onChange={(e) => setDeviceType(e.target.value)}>
                     <option value="mobile">mobile</option>
                     <option value="desktop">desktop</option>
                     <option value="tablet">tablet</option>
@@ -471,11 +518,11 @@ function App() {
                   <input type="number" min="0" max="23" value={txHour} onChange={(e) => setTxHour(e.target.value)} />
                 </label>
               </div>
-              <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "11px", color: "#34483e", cursor: "pointer" }}>
+              <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "11px", color: "#0d1634", fontWeight: 600, cursor: "pointer" }}>
                 <input type="checkbox" checked={isNewDevice} onChange={(e) => setIsNewDevice(e.target.checked)} />
                 Unrecognized / New Device (<code>is_new_device = true</code>)
               </label>
-              <div className="synthetic-note"><CircleHelp size={15} /><span>High-risk windows discovered in EDA: 22h–23h (all merchants), 12h–14h (Food & Beverage in Sul/Sudeste), and 00h–08h (Fuel in SP/RJ), amplified by new mobile devices.</span></div>
+              <div className="synthetic-note"><CircleHelp size={15} /><span>High-risk windows: 22h–23h (all merchants), 12h–14h (Food & Beverage in Sul/Sudeste), and 00h–08h (Fuel in SP/RJ), amplified by new mobile devices.</span></div>
               <div className="dialog-actions">
                 <button className="quiet-button" onClick={() => setIsDialogOpen(false)} type="button">Cancel</button>
                 <button className="primary-button" disabled={isSubmitting} type="submit">{isSubmitting ? <RefreshCw className="spin" size={16} /> : <Activity size={16} />}{isSubmitting ? "Submitting" : "Submit for analysis"}</button>
@@ -507,9 +554,9 @@ function TransactionDetail({ transaction }: { transaction: Transaction }) {
       <dl className="detail-list">
         <div><dt>Client / Card</dt><dd>{maskCardReference(transaction.cardId)}</dd></div>
         <div><dt>Amount</dt><dd>{formatMoney(transaction.amount)}</dd></div>
-        <div><dt>Merchant</dt><dd>{transaction.nome_estabelecimento ?? "N/A"} ({transaction.tipo_estabelecimento ?? "N/A"})</dd></div>
-        <div><dt>Location</dt><dd><MapPin size={10} /> {transaction.cidade ?? "N/A"} · {transaction.cidade_regiao ?? ""}</dd></div>
-        <div><dt>Device</dt><dd>{transaction.device_type ?? "mobile"} {transaction.is_new_device ? "· New device" : "· Known"}</dd></div>
+        <div><dt>Merchant</dt><dd><CategoryIcon category={transaction.tipo_estabelecimento} /> {transaction.nome_estabelecimento ?? "N/A"}</dd></div>
+        <div><dt>Location</dt><dd><MapPin size={11} /> {transaction.cidade ?? "N/A"} · {transaction.cidade_regiao ?? ""}</dd></div>
+        <div><dt>Device</dt><dd><DeviceIcon deviceType={transaction.device_type} /> {transaction.device_type ?? "mobile"} {transaction.is_new_device ? "· NEW" : "· Known"}</dd></div>
         <div><dt>Transaction time</dt><dd>{formatDate(transaction.timestamp)}</dd></div>
         <div><dt>Received</dt><dd>{formatDate(transaction.createdAt)}</dd></div>
         <div><dt>Last status update</dt><dd>{formatDate(transaction.updatedAt)}</dd></div>

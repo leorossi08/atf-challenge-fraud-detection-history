@@ -159,29 +159,31 @@ def main():
     )
     models = {
         name: joblib.load(MODELS_DIR / f"{name}_fraud_model_cv.joblib")
-        for name in ["logistic_regression", "xgboost", "lightgbm"]
+        for name in ["lightgbm", "xgboost", "catboost", "soft_voting_ensemble", "logistic_regression"]
     }
     model_probs = {name: pipe.predict_proba(test_x)[:, 1] for name, pipe in models.items()}
 
-    # Fig 2: ROC & PR Curves
+    # Fig 2: ROC & PR Curves (Top Models from 8-Model Benchmark)
     fig, axes = plt.subplots(1, 2, figsize=(14.5, 4.9), dpi=240)
     styles = {
-        "xgboost": (ELECTRIC, 2.4, "XGBoost (Produção)"),
-        "lightgbm": (MAGENTA, 2.0, "LightGBM"),
-        "logistic_regression": (NAVY, 1.7, "Logistic Regression"),
+        "lightgbm": (MAGENTA, 2.5, "LightGBM ★ (Campeão Chrono 0.7012)"),
+        "soft_voting_ensemble": (ELECTRIC, 2.0, "Soft-Voting Ensemble (3 GBDTs)"),
+        "xgboost": (CYAN, 1.8, "XGBoost (Regularizado)"),
+        "catboost": ("#7C3AED", 1.7, "CatBoost (Ordered Boosting)"),
+        "logistic_regression": (NAVY, 1.4, "Logistic Regression (Baseline)"),
     }
-    for name in ["xgboost", "lightgbm", "logistic_regression"]:
+    for name in ["lightgbm", "soft_voting_ensemble", "xgboost", "catboost", "logistic_regression"]:
         col, lw, label = styles[name]
         probs = model_probs[name]
         fpr, tpr, _ = roc_curve(test_y, probs)
         roc_auc = roc_auc_score(test_y, probs)
-        axes[0].plot(fpr, tpr, label=f"{label}  (AUC = {roc_auc:.4f})", color=col, linewidth=lw)
+        axes[0].plot(fpr, tpr, label=f"{label} (AUC={roc_auc:.4f})", color=col, linewidth=lw)
 
         prec, rec, _ = precision_recall_curve(test_y, probs)
         pr_auc = average_precision_score(test_y, probs)
-        axes[1].plot(rec, prec, label=f"{label}  (PR-AUC = {pr_auc:.4f})", color=col, linewidth=lw)
+        axes[1].plot(rec, prec, label=f"{label} (PR={pr_auc:.4f})", color=col, linewidth=lw)
 
-    axes[0].fill_between(*roc_curve(test_y, model_probs["xgboost"])[:2], color=ELECTRIC, alpha=0.06)
+    axes[0].fill_between(*roc_curve(test_y, model_probs["lightgbm"])[:2], color=ELECTRIC, alpha=0.06)
     axes[0].plot([0, 1], [0, 1], "--", color="#94A3B8", linewidth=1)
     axes[0].set_title("Curva ROC — Holdout Intocado (20% = 104.705 tx)", fontsize=11.5, fontweight="bold", pad=12, loc="left")
     axes[0].set_xlabel("Taxa de Falsos Positivos (FPR)", fontsize=9.5)

@@ -16,11 +16,16 @@ app = FastAPI(title="ATF Fraud Detection Inference API", version="1.0.0")
 BASE_DIR = Path(__file__).resolve().parent
 REPOSITORY_MODELS_DIR = BASE_DIR.parents[1] / "models"
 MODEL_FILES = {
+    "champion": REPOSITORY_MODELS_DIR / "champion_fraud_model_cv.joblib",
+    "soft_voting_ensemble": REPOSITORY_MODELS_DIR / "soft_voting_ensemble_fraud_model_cv.joblib",
+    "catboost": REPOSITORY_MODELS_DIR / "catboost_fraud_model_cv.joblib",
     "xgboost": REPOSITORY_MODELS_DIR / "xgboost_fraud_model_cv.joblib",
     "lightgbm": REPOSITORY_MODELS_DIR / "lightgbm_fraud_model_cv.joblib",
+    "hist_gradient_boosting": REPOSITORY_MODELS_DIR / "hist_gradient_boosting_fraud_model_cv.joblib",
+    "random_forest": REPOSITORY_MODELS_DIR / "random_forest_fraud_model_cv.joblib",
     "logistic_regression": REPOSITORY_MODELS_DIR / "logistic_regression_fraud_model_cv.joblib",
 }
-MODEL_NAME = os.getenv("FRAUD_MODEL", "xgboost").lower()
+MODEL_NAME = os.getenv("FRAUD_MODEL", "champion").lower()
 MODEL_PATH = Path(os.getenv("FRAUD_MODEL_PATH", MODEL_FILES.get(MODEL_NAME, "")))
 METRICS_PATH = REPOSITORY_MODELS_DIR / "fraud_models_cv.metrics.json"
 DECISION_THRESHOLD = float(os.getenv("FRAUD_THRESHOLD", "0.5"))

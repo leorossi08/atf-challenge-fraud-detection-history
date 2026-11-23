@@ -393,44 +393,33 @@ def build_pdf():
     if fig2.is_file():
         c.drawImage(str(fig2), 0.70 * inch, 2.80 * inch, width=11.9 * inch, height=3.42 * inch, preserveAspectRatio=True)
 
-    draw_card(c, 0.55 * inch, 0.62 * inch, 12.2 * inch, 1.92 * inch, "Comparativo de Performance: 5-Fold Stratified CV (418.820 linhas) vs. Holdout Intocado (104.705 linhas)", accent_bar=ELECTRIC)
-    m_data = [
-        ["Modelo", "CV PR-AUC (5-Fold)", "Holdout PR-AUC [95% CI]", "Holdout ROC-AUC", "Precision @0.50", "Recall @0.50", "F1 @0.50", "Recall @Ótimo (0.314)", "F1 @Ótimo"],
-        [
-            "XGBoost (Produção)",
-            f"{report['cross_validation']['metrics']['xgboost']['average_precision']['mean']:.4f} ± {report['cross_validation']['metrics']['xgboost']['average_precision']['std']:.4f}",
-            f"{xgb_05['average_precision']:.4f} [0.680, 0.701]",
-            f"{xgb_05['roc_auc']:.4f}",
-            f"{xgb_05['precision']*100:.2f}%",
-            f"{xgb_05['recall']*100:.2f}%",
-            f"{xgb_05['f1']:.4f}",
-            f"{xgb_opt['recall']*100:.2f}%",
-            f"{xgb_opt['f1']:.4f}",
-        ],
-        [
-            "LightGBM",
-            f"{report['cross_validation']['metrics']['lightgbm']['average_precision']['mean']:.4f} ± {report['cross_validation']['metrics']['lightgbm']['average_precision']['std']:.4f}",
-            f"{lgb_05['average_precision']:.4f} [0.681, 0.702]",
-            f"{lgb_05['roc_auc']:.4f}",
-            f"{lgb_05['precision']*100:.2f}%",
-            f"{lgb_05['recall']*100:.2f}%",
-            f"{lgb_05['f1']:.4f}",
-            f"{report['test_metrics_at_optimal_f1_threshold']['lightgbm']['recall']*100:.2f}%",
-            f"{report['test_metrics_at_optimal_f1_threshold']['lightgbm']['f1']:.4f}",
-        ],
-        [
-            "Logistic Regression",
-            f"{report['cross_validation']['metrics']['logistic_regression']['average_precision']['mean']:.4f} ± {report['cross_validation']['metrics']['logistic_regression']['average_precision']['std']:.4f}",
-            f"{lr_05['average_precision']:.4f} [0.686, 0.706]",
-            f"{lr_05['roc_auc']:.4f}",
-            f"{lr_05['precision']*100:.2f}%",
-            f"{lr_05['recall']*100:.2f}%",
-            f"{lr_05['f1']:.4f}",
-            f"{report['test_metrics_at_optimal_f1_threshold']['logistic_regression']['recall']*100:.2f}%",
-            f"{report['test_metrics_at_optimal_f1_threshold']['logistic_regression']['f1']:.4f}",
-        ],
+    draw_card(c, 0.55 * inch, 0.62 * inch, 12.2 * inch, 1.96 * inch, "Benchmark de 8 Modelos: 5-Fold CV, Holdout (20%), Validação Cronológica (Nov–Dez) e Latência", accent_bar=ELECTRIC)
+    bench_order = [
+        ("lightgbm", "LightGBM ★ (Campeão)"),
+        ("soft_voting_ensemble", "Soft-Voting Ensemble"),
+        ("xgboost", "XGBoost (Regularizado)"),
+        ("catboost", "CatBoost"),
+        ("hist_gradient_boosting", "HistGradientBoosting"),
+        ("random_forest", "Random Forest"),
+        ("logistic_regression", "Logistic Regression"),
     ]
-    tm = Table(m_data, colWidths=[1.8 * inch, 1.5 * inch, 1.9 * inch, 1.3 * inch, 1.15 * inch, 1.05 * inch, 0.95 * inch, 1.45 * inch, 0.9 * inch])
+    m_data = [["Modelo", "Holdout PR-AUC", "Chrono PR-AUC", "ROC-AUC", "Brier", "F1 @0.50", "F1 @Ótimo", "p50 (ms)"]]
+    for key, label in bench_order:
+        t05 = report["test_metrics_at_threshold_0_5"][key]
+        topt = report["test_metrics_at_optimal_f1_threshold"][key]
+        ch = report["chronological_validation_nov_dec"][key]
+        ops = report["operational_tradeoffs"][key]
+        m_data.append([
+            label,
+            f"{t05['average_precision']:.4f}",
+            f"{ch['average_precision']:.4f}",
+            f"{t05['roc_auc']:.4f}",
+            f"{t05['brier_score']:.5f}",
+            f"{t05['f1']:.4f}",
+            f"{topt['f1']:.4f}",
+            f"{ops['p50_ms']:.2f} ms",
+        ])
+    tm = Table(m_data, colWidths=[2.3 * inch, 1.35 * inch, 1.35 * inch, 1.15 * inch, 1.15 * inch, 1.15 * inch, 1.15 * inch, 1.2 * inch])
     tm.setStyle(
         TableStyle(
             [
@@ -438,19 +427,19 @@ def build_pdf():
                 ("TEXTCOLOR", (0, 0), (-1, 0), PAPER),
                 ("FONTNAME", (0, 0), (-1, 0), FONT_BOLD),
                 ("FONTNAME", (0, 1), (-1, -1), FONT_REG),
-                ("FONTSIZE", (0, 0), (-1, -1), 8.2),
+                ("FONTSIZE", (0, 0), (-1, -1), 7.6),
                 ("ALIGN", (1, 0), (-1, -1), "CENTER"),
                 ("GRID", (0, 0), (-1, -1), 0.5, BORDER),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [ICE_BLUE, PAPER, PAPER]),
-                ("FONTNAME", (0, 1), (0, 1), FONT_BOLD),
-                ("TEXTCOLOR", (0, 1), (0, 1), ROYAL),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [SOFT_PINK, PAPER, PAPER, PAPER, PAPER, PAPER, PAPER]),
+                ("FONTNAME", (0, 1), (-1, 1), FONT_BOLD),
+                ("TEXTCOLOR", (0, 1), (2, 1), MAGENTA),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 2.2),
+                ("TOPPADDING", (0, 0), (-1, -1), 2.2),
             ]
         )
     )
-    tm.wrapOn(c, 12.0 * inch, 1.3 * inch)
-    tm.drawOn(c, 0.65 * inch, 0.78 * inch)
+    tm.wrapOn(c, 12.0 * inch, 1.5 * inch)
+    tm.drawOn(c, 0.85 * inch, 0.70 * inch)
     c.showPage()
 
     # ================= SLIDE 5: INTERPRETABILITY & THRESHOLD STRATEGY =================

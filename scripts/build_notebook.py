@@ -106,17 +106,28 @@ A análise exploratória revelou a estrutura exata do comportamento fraudulento 
    - O `score_interno` atual da instituição tem média $500,4$ nas transações legítimas e $499,3$ nas fraudes (correlação de $-0,0028$), comprovando que o score legado **não possui poder discriminativo** e precisa ser substituído pelo modelo de Machine Learning."""))
 
     # Cell 3: Feature Engineering & Loaded Joblib Pipelines
-    cells.append(new_code_cell("""# Inspeção dos pipelines pré-treinados via colab-cli (.joblib) e importância de variáveis
+    cells.append(new_code_cell("""# Inspeção dos pipelines pré-treinados via colab-cli (.joblib) — Benchmark de 8 Modelos
+model_names = [
+    "naive_baseline",
+    "logistic_regression",
+    "random_forest",
+    "hist_gradient_boosting",
+    "xgboost",
+    "lightgbm",
+    "catboost",
+    "soft_voting_ensemble",
+]
 models = {
     name: joblib.load(BASE_DIR / "models" / f"{name}_fraud_model_cv.joblib")
-    for name in ["logistic_regression", "xgboost", "lightgbm"]
+    for name in model_names
 }
-
+print(f"Modelo Campeão Selecionado para Produção: {report['champion_model'].upper()}")
 for name, pipe in models.items():
-    print(f"Modelo carregado ({name}): {type(pipe).__name__} -> steps: {[s[0] for s in pipe.steps]}")
+    ops = report["operational_tradeoffs"][name]
+    print(f"  - {name:24s} | Treino: {ops['train_time_sec']:6.2f}s | Artefato: {ops['artifact_size_kb']:7.1f} KB | Latência p50: {ops['p50_ms']:.2f} ms")
 
 top_features_df = pd.DataFrame(report["top_feature_importances_xgboost"])
-print("\\nTop 12 Features por Importância (XGBoost):")
+print("\\nTop 12 Features por Importância:")
 display(top_features_df.head(12))"""))
 
     cells.append(new_markdown_cell("""### Engenharia de Atributos e Arquitetura dos Pipelines (`.joblib`)
@@ -126,26 +137,25 @@ Seguindo as melhores práticas de Machine Learning (*strict featurization orderi
 - O pipeline completo (`ColumnTransformer` + classificador) foi treinado na VM High-RAM do Google Colab via `colab-cli` e serializado em arquivos `.joblib`, garantindo paridade exata entre o notebook e o microsserviço FastAPI em produção."""))
 
     # Cell 4: Model Comparison (5-Fold CV + Holdout + Bootstrap CIs)
-    cells.append(new_code_cell("""# Comparação rigorosa de modelos: 5-Fold Stratified CV vs Holdout Test (20%) + Intervalos de Confiança (Bootstrap 95%)
+    cells.append(new_code_cell("""# Comparação rigorosa dos 8 modelos: 5-Fold Stratified CV, Holdout (20%), Validação Cronológica (Nov-Dez), Calibração e Bootstrap 95% CI
 rows_comp = []
-for name in ["logistic_regression", "xgboost", "lightgbm"]:
+for name in model_names:
     cv_m = report["cross_validation"]["metrics"][name]
     te_05 = report["test_metrics_at_threshold_0_5"][name]
     te_opt = report["test_metrics_at_optimal_f1_threshold"][name]
+    ch = report["chronological_validation_nov_dec"][name]
     ci = report["bootstrap_95ci_test"][name]
+    ops = report["operational_tradeoffs"][name]
     rows_comp.append({
-        "Modelo": name,
-        "CV PR-AUC (Mean ± Std)": f"{cv_m['average_precision']['mean']:.4f} ± {cv_m['average_precision']['std']:.4f}",
-        "CV ROC-AUC": f"{cv_m['roc_auc']['mean']:.4f} ± {cv_m['roc_auc']['std']:.4f}",
-        "Holdout PR-AUC [95% CI]": f"{te_05['average_precision']:.4f} [{ci['average_precision_95ci'][0]:.4f}, {ci['average_precision_95ci'][1]:.4f}]",
+        "Modelo": f"{name} ★" if name == report["champion_model"] else name,
+        "CV PR-AUC (5-Fold)": f"{cv_m['average_precision']['mean']:.4f} ± {cv_m['average_precision']['std']:.4f}",
+        "Holdout PR-AUC [95% CI]": f"{te_05['average_precision']:.4f} [{ci['average_precision_95ci'][0]:.3f}, {ci['average_precision_95ci'][1]:.3f}]",
+        "Chrono PR-AUC (Nov–Dez)": f"{ch['average_precision']:.4f}",
         "Holdout ROC-AUC": f"{te_05['roc_auc']:.4f}",
-        "Precision @0.50": f"{te_05['precision']*100:.2f}%",
-        "Recall @0.50": f"{te_05['recall']*100:.2f}%",
+        "Brier Score": f"{te_05['brier_score']:.5f}",
         "F1 @0.50": f"{te_05['f1']:.4f}",
-        "Threshold Ótimo F1": f"{te_opt['threshold']:.3f}",
-        "Precision @Ótimo": f"{te_opt['precision']*100:.2f}%",
-        "Recall @Ótimo": f"{te_opt['recall']*100:.2f}%",
         "F1 @Ótimo": f"{te_opt['f1']:.4f}",
+        "p50 (ms)": f"{ops['p50_ms']:.2f}",
     })
 
 comp_df = pd.DataFrame(rows_comp)
@@ -160,12 +170,13 @@ display(Image(filename=str(BASE_DIR / "deliverables" / "figures" / "fig2_roc_pr_
    - Embora a Regressão Logística se beneficie diretamente das features de domínio dos 4 regimes, **XGBoost** e **LightGBM** capturam automaticamente não-linearidades contínuas na faixa de `valor_transacao` ($\\text{R\\$ } 12–55$) e interações de ordem superior sem depender apenas de indicadores manuais, apresentando maior Recall em operação ($55,70\\%$ a $55,94\\%$ em `@0.50`, e **$72,42\\%$ de Recall** no threshold ótimo F1 de $0,314$)."""))
 
     # Cell 5: Threshold Optimization, Confusion Matrix & Slice Analysis
-    cells.append(new_code_cell("""# Matrizes de Confusão (Holdout 104.705 transações) e Análise por Subpopulações (Slice Analysis)
-xgb_05 = report["test_metrics_at_threshold_0_5"]["xgboost"]
-xgb_opt = report["test_metrics_at_optimal_f1_threshold"]["xgboost"]
+    cells.append(new_code_cell("""# Matrizes de Confusão do Modelo Campeão (LightGBM — Holdout 104.705 transações) e Slice Analysis
+champ = report["champion_model"]
+champ_05 = report["test_metrics_at_threshold_0_5"][champ]
+champ_opt = report["test_metrics_at_optimal_f1_threshold"][champ]
 
-cm_05 = np.array(xgb_05["confusion_matrix_labels_0_1"])
-cm_opt = np.array(xgb_opt["confusion_matrix_labels_0_1"])
+cm_05 = np.array(champ_05["confusion_matrix_labels_0_1"])
+cm_opt = np.array(champ_opt["confusion_matrix_labels_0_1"])
 
 cm_table = pd.DataFrame([
     {
@@ -174,28 +185,28 @@ cm_table = pd.DataFrame([
         "Falsos Positivos (FP)": cm_05[0, 1],
         "Falsos Negativos (FN)": cm_05[1, 0],
         "Verdadeiros Positivos (TP)": cm_05[1, 1],
-        "FPR (Atrito Cliente Legítimo)": f"{xgb_05['false_positive_rate']*100:.2f}%",
-        "Precision": f"{xgb_05['precision']*100:.2f}%",
-        "Recall": f"{xgb_05['recall']*100:.2f}%",
-        "F1-Score": f"{xgb_05['f1']:.4f}",
+        "FPR (Atrito Cliente Legítimo)": f"{champ_05['false_positive_rate']*100:.2f}%",
+        "Precision": f"{champ_05['precision']*100:.2f}%",
+        "Recall": f"{champ_05['recall']*100:.2f}%",
+        "F1-Score": f"{champ_05['f1']:.4f}",
     },
     {
-        "Política de Decisão": f"Threshold Ótimo F1 ({xgb_opt['threshold']:.3f}) — Step-Up Auth (2FA)",
+        "Política de Decisão": f"Threshold Ótimo F1 ({champ_opt['threshold']:.3f}) — Step-Up Auth (2FA)",
         "Verdadeiros Negativos (TN)": cm_opt[0, 0],
         "Falsos Positivos (FP)": cm_opt[0, 1],
         "Falsos Negativos (FN)": cm_opt[1, 0],
         "Verdadeiros Positivos (TP)": cm_opt[1, 1],
-        "FPR (Atrito Cliente Legítimo)": f"{xgb_opt['false_positive_rate']*100:.2f}%",
-        "Precision": f"{xgb_opt['precision']*100:.2f}%",
-        "Recall": f"{xgb_opt['recall']*100:.2f}%",
-        "F1-Score": f"{xgb_opt['f1']:.4f}",
+        "FPR (Atrito Cliente Legítimo)": f"{champ_opt['false_positive_rate']*100:.2f}%",
+        "Precision": f"{champ_opt['precision']*100:.2f}%",
+        "Recall": f"{champ_opt['recall']*100:.2f}%",
+        "F1-Score": f"{champ_opt['f1']:.4f}",
     },
 ])
 display(cm_table)
 
-# Slice analysis por Região e Tipo de Dispositivo
+# Slice analysis por Região, Dispositivo, Categoria e Turno
 slice_rows = []
-for group_name, group_dict in report["slice_analysis_xgboost_test"].items():
+for group_name, group_dict in report["slice_analysis_champion_test"].items():
     for subpop, vals in group_dict.items():
         slice_rows.append({
             "Dimensão": group_name,
