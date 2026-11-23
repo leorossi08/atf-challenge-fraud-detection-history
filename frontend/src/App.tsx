@@ -5,6 +5,7 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   Check,
+  ChevronLeft,
   ChevronRight,
   CircleHelp,
   Clock3,
@@ -176,6 +177,8 @@ function App() {
   const [metrics, setMetrics] = useState<ModelMetrics | null>(null);
   const [filter, setFilter] = useState<Filter>("ALL");
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -241,6 +244,15 @@ function App() {
       (transaction.device_type ?? "").toLowerCase().includes(normalizedQuery);
     return matchesFilter && matchesQuery;
   });
+
+  const totalPages = Math.max(1, Math.ceil(visibleTransactions.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pageStart = (safePage - 1) * pageSize;
+  const paginatedTransactions = visibleTransactions.slice(pageStart, pageStart + pageSize);
+
+  useEffect(() => {
+    setPage(1);
+  }, [filter, query, pageSize]);
 
   const selectedTransaction = transactions.find(
     (transaction) => transaction.transactionId === selectedId,
@@ -400,7 +412,7 @@ function App() {
                 <table>
                   <thead><tr><th>Transaction</th><th>Client / Card</th><th>Merchant & City</th><th>Device</th><th>Amount</th><th>Decision</th><th>Fraud score</th><th>Received</th></tr></thead>
                   <tbody>
-                    {visibleTransactions.slice(0, 250).map((transaction) => (
+                    {paginatedTransactions.map((transaction) => (
                       <tr key={transaction.transactionId} className={selectedId === transaction.transactionId ? "row-selected" : ""} onClick={() => setSelectedId(transaction.transactionId)} tabIndex={0} onKeyDown={(event) => {
                         if (event.key === "Enter" || event.key === " ") setSelectedId(transaction.transactionId);
                       }}>
@@ -440,7 +452,28 @@ function App() {
                 )}
               </aside>
             </div>
-            <div className="table-footer"><span>Showing {Math.min(visibleTransactions.length, 250).toLocaleString()} of {visibleTransactions.length.toLocaleString()} matching ({transactions.length.toLocaleString()} total in view)</span><span><span className="live-dot" /> Polling Kafka gateway</span></div>
+            <div className="table-footer">
+              <span>
+                Showing {visibleTransactions.length ? `${pageStart + 1}–${Math.min(pageStart + pageSize, visibleTransactions.length)}` : "0"} of {visibleTransactions.length.toLocaleString()} matching ({transactions.length.toLocaleString()} total in view)
+              </span>
+              <div className="pagination-controls">
+                <label className="page-size-select">
+                  <span>Rows</span>
+                  <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))} aria-label="Rows per page">
+                    <option value={15}>15</option>
+                    <option value={25}>25</option>
+                    <option value={50}>50</option>
+                    <option value={100}>100</option>
+                  </select>
+                </label>
+                <button className="page-btn" type="button" onClick={() => setPage(1)} disabled={safePage <= 1} aria-label="First page">«</button>
+                <button className="page-btn" type="button" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={safePage <= 1} aria-label="Previous page"><ChevronLeft size={13} /></button>
+                <span className="page-indicator">Page {safePage} of {totalPages}</span>
+                <button className="page-btn" type="button" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={safePage >= totalPages} aria-label="Next page"><ChevronRight size={13} /></button>
+                <button className="page-btn" type="button" onClick={() => setPage(totalPages)} disabled={safePage >= totalPages} aria-label="Last page">»</button>
+              </div>
+              <span className="polling-badge"><span className="live-dot" /> Polling Kafka gateway</span>
+            </div>
           </section>
 
           <section className="model-section" id="model-quality">
