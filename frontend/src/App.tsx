@@ -194,7 +194,7 @@ function App() {
   async function refreshTransactions() {
     setIsRefreshing(true);
     try {
-      const response = await fetch("/api/transactions?limit=100");
+      const response = await fetch("/api/transactions?limit=10000");
       if (!response.ok) throw new Error(`Gateway returned ${response.status}`);
       const data = (await response.json()) as Transaction[];
       setTransactions(data);
@@ -357,8 +357,8 @@ function App() {
           <section className="metrics-grid" aria-label="Transaction summary">
             <article className="metric-block">
               <div className="metric-top"><span>Transactions in view</span><Activity size={17} /></div>
-              <strong>{transactions.length}</strong>
-              <small><span className="metric-neutral"><Database size={12} /> Latest 100 Kafka events</span></small>
+              <strong>{transactions.length.toLocaleString()}</strong>
+              <small><span className="metric-neutral"><Database size={12} /> Up to 10,000 Kafka events</span></small>
             </article>
             <article className="metric-block">
               <div className="metric-top"><span>Awaiting analysis</span><Clock3 size={17} /></div>
@@ -400,7 +400,7 @@ function App() {
                 <table>
                   <thead><tr><th>Transaction</th><th>Client / Card</th><th>Merchant & City</th><th>Device</th><th>Amount</th><th>Decision</th><th>Fraud score</th><th>Received</th></tr></thead>
                   <tbody>
-                    {visibleTransactions.map((transaction) => (
+                    {visibleTransactions.slice(0, 250).map((transaction) => (
                       <tr key={transaction.transactionId} className={selectedId === transaction.transactionId ? "row-selected" : ""} onClick={() => setSelectedId(transaction.transactionId)} tabIndex={0} onKeyDown={(event) => {
                         if (event.key === "Enter" || event.key === " ") setSelectedId(transaction.transactionId);
                       }}>
@@ -440,7 +440,7 @@ function App() {
                 )}
               </aside>
             </div>
-            <div className="table-footer"><span>Showing {visibleTransactions.length} of {transactions.length} records</span><span><span className="live-dot" /> Polling Kafka gateway</span></div>
+            <div className="table-footer"><span>Showing {Math.min(visibleTransactions.length, 250).toLocaleString()} of {visibleTransactions.length.toLocaleString()} matching ({transactions.length.toLocaleString()} total in view)</span><span><span className="live-dot" /> Polling Kafka gateway</span></div>
           </section>
 
           <section className="model-section" id="model-quality">

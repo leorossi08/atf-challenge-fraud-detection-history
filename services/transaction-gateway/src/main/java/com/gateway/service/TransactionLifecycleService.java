@@ -47,8 +47,8 @@ public class TransactionLifecycleService {
     }
 
     public List<TransactionStatusResponse> recent(int limit) {
-        if (limit < 1 || limit > 100) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "limit must be between 1 and 100.");
+        if (limit < 1 || limit > 10000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "limit must be between 1 and 10000.");
         }
         return repository.findAllByOrderByCreatedAtDesc(PageRequest.of(0, limit))
                 .stream()

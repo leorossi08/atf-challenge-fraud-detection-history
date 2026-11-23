@@ -97,7 +97,7 @@ class TransactionLifecycleServiceTest {
         TransactionLifecycleService service = new TransactionLifecycleService(
                 mock(TransactionRecordRepository.class), mock(KafkaProducerService.class));
 
-        assertThrows(RuntimeException.class, () -> service.recent(101));
+        assertThrows(RuntimeException.class, () -> service.recent(10001));
     }
 
         @Test
