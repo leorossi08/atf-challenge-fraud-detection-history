@@ -66,6 +66,8 @@ interface ModelMetrics {
     metrics: Record<string, Record<string, MetricSummary>>;
   };
   test_metrics_at_threshold_0_5: Record<string, Record<string, number>>;
+  test_metrics_at_optimal_f1_threshold?: Record<string, Record<string, number>>;
+  chronological_validation_nov_dec?: Record<string, Record<string, number>>;
   operational_tradeoffs?: Record<string, { train_time_sec: number; artifact_size_kb: number; p50_ms: number; p95_ms: number }>;
   january_2026_forecast?: {
     total_transactions: number;
@@ -456,21 +458,48 @@ function App() {
                 </div>
                 <div className="quality-table-wrap">
                   <table className="quality-table">
-                    <thead><tr><th>Model</th><th>CV PR-AUC</th><th>CV precision</th><th>CV recall</th><th>Holdout PR-AUC</th><th>Holdout F1</th><th>Latency p50</th></tr></thead>
-                    <tbody>{Object.entries(metrics.cross_validation.metrics).map(([name, values]) => {
-                      const test = metrics.test_metrics_at_threshold_0_5[name];
-                      const ops = metrics.operational_tradeoffs?.[name];
-                      const isChampion = name === metrics.champion_model || name === metrics.active_model;
-                      return <tr key={name} className={isChampion ? "champion-row" : ""}>
-                        <td className="model-name">{name.replaceAll("_", " ")}{isChampion ? " ★" : ""}</td>
-                        <td>{values.average_precision.mean.toFixed(3)} <span className="std-value">± {values.average_precision.std.toFixed(3)}</span></td>
-                        <td>{values.precision_at_0_5.mean.toFixed(3)} <span className="std-value">± {values.precision_at_0_5.std.toFixed(3)}</span></td>
-                        <td>{values.recall_at_0_5.mean.toFixed(3)} <span className="std-value">± {values.recall_at_0_5.std.toFixed(3)}</span></td>
-                        <td>{test.average_precision.toFixed(3)}</td>
-                        <td>{test.f1.toFixed(3)}</td>
-                        <td>{ops ? `${ops.p50_ms.toFixed(1)} ms` : "--"}</td>
-                      </tr>;
-                    })}</tbody>
+                    <thead>
+                      <tr>
+                        <th>Model</th>
+                        <th>CV PR-AUC</th>
+                        <th>Holdout PR-AUC</th>
+                        <th>Chrono PR-AUC</th>
+                        <th>ROC-AUC</th>
+                        <th>Brier</th>
+                        <th>F1 @0.50</th>
+                        <th>F1 @Opt</th>
+                        <th>Latency p50</th>
+                        <th>Size</th>
+                      </tr>
+                    </thead>
+                    <tbody>{Object.entries(metrics.cross_validation.metrics)
+                      .sort(([nameA], [nameB]) => {
+                        const champ = metrics.champion_model ?? metrics.active_model;
+                        if (nameA === champ) return -1;
+                        if (nameB === champ) return 1;
+                        const chronoA = metrics.chronological_validation_nov_dec?.[nameA]?.average_precision ?? metrics.test_metrics_at_threshold_0_5[nameA]?.average_precision ?? 0;
+                        const chronoB = metrics.chronological_validation_nov_dec?.[nameB]?.average_precision ?? metrics.test_metrics_at_threshold_0_5[nameB]?.average_precision ?? 0;
+                        return chronoB - chronoA;
+                      })
+                      .map(([name, values]) => {
+                        const test = metrics.test_metrics_at_threshold_0_5[name];
+                        const opt = metrics.test_metrics_at_optimal_f1_threshold?.[name];
+                        const chrono = metrics.chronological_validation_nov_dec?.[name];
+                        const ops = metrics.operational_tradeoffs?.[name];
+                        const isChampion = name === (metrics.champion_model ?? metrics.active_model);
+                        return <tr key={name} className={isChampion ? "champion-row" : ""}>
+                          <td className="model-name">{name.replaceAll("_", " ")}{isChampion ? " ★" : ""}</td>
+                          <td>{values.average_precision.mean.toFixed(4)} <span className="std-value">± {values.average_precision.std.toFixed(4)}</span></td>
+                          <td>{test.average_precision.toFixed(4)}</td>
+                          <td>{chrono ? chrono.average_precision.toFixed(4) : "--"}</td>
+                          <td>{test.roc_auc !== undefined ? test.roc_auc.toFixed(4) : "--"}</td>
+                          <td>{test.brier_score !== undefined ? test.brier_score.toFixed(5) : "--"}</td>
+                          <td>{test.f1.toFixed(4)}</td>
+                          <td>{opt ? `${opt.f1.toFixed(4)}` : "--"}</td>
+                          <td>{ops ? `${ops.p50_ms.toFixed(1)} ms` : "--"}</td>
+                          <td>{ops ? (ops.artifact_size_kb >= 1024 ? `${(ops.artifact_size_kb / 1024).toFixed(1)} MB` : `${ops.artifact_size_kb.toFixed(0)} KB`) : "--"}</td>
+                        </tr>;
+                      })}</tbody>
                   </table>
                 </div>
                 <div className="model-footnote"><ShieldCheck size={15} /> Trained on Google Colab High-RAM VM over 523,525 historical 2025 transactions and exported via joblib.</div>

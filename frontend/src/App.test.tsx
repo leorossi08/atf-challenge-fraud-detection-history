@@ -62,7 +62,7 @@ describe("Fraud operations dashboard", () => {
 
     expect(await screen.findByText("txn-fraud-1")).toBeTruthy();
     expect(screen.getByText("5-fold stratified CV")).toBeTruthy();
-    expect(screen.getByText("0.840")).toBeTruthy();
+    expect(screen.getByText("0.8400")).toBeTruthy();
   });
 
   it("filters fraud transactions and shows their result details", async () => {
