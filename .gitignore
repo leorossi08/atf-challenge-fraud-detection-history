@@ -37,9 +37,6 @@ node_modules/
 coverage/
 *.tsbuildinfo
 
-# Raw training dataset (keep deliverables and models tracked)
-data/transacoes_historico_2025.csv
-
 # Environment files
 .env
 .env.*
