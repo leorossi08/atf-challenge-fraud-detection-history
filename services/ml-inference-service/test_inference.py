@@ -101,3 +101,50 @@ def test_metrics_reports_missing_model_report(monkeypatch, tmp_path):
     response = client.get("/metrics")
 
     assert response.status_code == 404
+
+
+# ---- Seasonality / feature-engineering tests (no model needed) ----
+import pandas as pd
+
+from train import CALENDAR_FEATURES, ENGINEERED_NUMERIC_FEATURES, engineer_features, fit_domain_params
+
+
+def _row(ts, tipo="E-commerce", hour_ts=None):
+    return {
+        "datahora_transacao": ts,
+        "nome_estabelecimento": "Online Shop 1",
+        "tipo_estabelecimento": tipo,
+        "valor_transacao": 30.0,
+        "nome_cliente": "Cliente_1",
+        "cidade": "São Paulo",
+        "device_type": "mobile",
+        "is_new_device": True,
+        "temperatura_celsius": 24.0,
+        "codigo_postal": "01000-000",
+        "score_interno": 500,
+        "turno": "noite",
+        "valor_categoria": "medio",
+        "cidade_regiao": "Sudeste",
+    }
+
+
+def test_calendar_features_present_and_december_flags():
+    dec = engineer_features(pd.DataFrame([_row("2025-12-20 21:00:00")]))
+    jan = engineer_features(pd.DataFrame([_row("2026-01-20 21:00:00")]))
+    assert set(CALENDAR_FEATURES) <= set(dec.columns)
+    assert list(dec.columns[: len(ENGINEERED_NUMERIC_FEATURES)]) == ENGINEERED_NUMERIC_FEATURES
+    assert dec.loc[0, "is_december"] == 1 and jan.loc[0, "is_december"] == 0
+    assert dec.loc[0, "days_to_christmas"] == 5
+    assert jan.loc[0, "days_to_christmas"] == 31  # January must never look like Christmas week
+    assert dec.loc[0, "regime_3_ecom_dez_noite"] == 1 and jan.loc[0, "regime_3_ecom_dez_noite"] == 0
+
+
+def test_holiday_and_eve_flags():
+    out = engineer_features(pd.DataFrame([_row("2025-12-25 10:00:00"), _row("2025-12-24 10:00:00")]))
+    assert out.loc[0, "is_holiday"] == 1 and out.loc[1, "is_holiday_eve"] == 1
+
+
+def test_fit_domain_params_uses_only_given_rows():
+    df = pd.DataFrame({"valor_transacao": [10.0] * 60 + [100.0] * 60, "flag_fraude": [True] * 60 + [False] * 60})
+    params = fit_domain_params(df)
+    assert params["fraud_value_median"] == 10.0  # legit rows (100.0) must not influence fraud constants

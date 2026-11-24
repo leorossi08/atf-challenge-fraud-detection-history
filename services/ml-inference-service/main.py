@@ -9,7 +9,7 @@ import pandas as pd
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-from train import RAW_INPUT_COLUMNS, engineer_features
+from train import RAW_INPUT_COLUMNS, engineer_features, load_domain_params
 
 app = FastAPI(title="ATF Fraud Detection Inference API", version="1.0.0")
 
@@ -29,6 +29,8 @@ MODEL_NAME = os.getenv("FRAUD_MODEL", "champion").lower()
 MODEL_PATH = Path(os.getenv("FRAUD_MODEL_PATH", MODEL_FILES.get(MODEL_NAME, "")))
 METRICS_PATH = REPOSITORY_MODELS_DIR / "fraud_models_cv.metrics.json"
 DECISION_THRESHOLD = float(os.getenv("FRAUD_THRESHOLD", "0.5"))
+# Constants fit on training data by train.py (falls back to legacy defaults if the file is missing).
+DOMAIN_PARAMS = load_domain_params(REPOSITORY_MODELS_DIR / "domain_params.json")
 
 try:
     model = joblib.load(MODEL_PATH) if MODEL_PATH.is_file() else None
@@ -91,7 +93,7 @@ def _build_dataframe_from_request(data: PredictionRequest) -> pd.DataFrame:
         "valor_categoria": str(data.valor_categoria),
         "cidade_regiao": str(data.cidade_regiao),
     }
-    return engineer_features(pd.DataFrame([row])[RAW_INPUT_COLUMNS])
+    return engineer_features(pd.DataFrame([row])[RAW_INPUT_COLUMNS], DOMAIN_PARAMS)
 
 
 @app.get("/health")

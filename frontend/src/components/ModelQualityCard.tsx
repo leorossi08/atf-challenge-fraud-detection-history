@@ -24,7 +24,7 @@ export function ModelQualityCard({ metrics }: ModelQualityCardProps) {
           <div className="model-summary">
             <div>
               <span>Validation strategy</span>
-              <strong>{metrics.cross_validation.fold_count}-fold stratified CV</strong>
+              <strong>Rolling-origin, {metrics.cross_validation.fold_count} months</strong>
             </div>
             <div>
               <span>Decision threshold</span>
@@ -32,13 +32,13 @@ export function ModelQualityCard({ metrics }: ModelQualityCardProps) {
                 0.50 (Optimal F1:{" "}
                 {metrics.january_2026_forecast
                   ? metrics.january_2026_forecast.optimal_f1_threshold.toFixed(2)
-                  : "0.32"}
+                  : "0.29"}
                 )
               </strong>
             </div>
             <div>
               <span>Evaluation split</span>
-              <strong>20% holdout + Nov–Dec chrono</strong>
+              <strong>Out-of-time Jul–Dec/2025 (walk-forward)</strong>
             </div>
             <div>
               <span>Jan-2026 batch scored</span>
@@ -55,13 +55,13 @@ export function ModelQualityCard({ metrics }: ModelQualityCardProps) {
               <thead>
                 <tr>
                   <th>Model</th>
-                  <th>CV PR-AUC</th>
-                  <th>Holdout PR-AUC</th>
-                  <th>Chrono PR-AUC</th>
+                  <th>Monthly PR-AUC</th>
+                  <th>Pooled PR-AUC</th>
+                  <th>Nov–Dec PR-AUC</th>
                   <th>ROC-AUC</th>
                   <th>Brier</th>
                   <th>F1 @0.50</th>
-                  <th>F1 @Opt</th>
+                  <th>F1 @Walk-fwd</th>
                   <th>Latency p50</th>
                   <th>Size</th>
                 </tr>

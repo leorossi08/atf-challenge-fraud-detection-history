@@ -61,7 +61,7 @@ describe("Fraud operations dashboard", () => {
     render(<App />);
 
     expect(await screen.findByText("txn-fraud-1")).toBeTruthy();
-    expect(screen.getByText("5-fold stratified CV")).toBeTruthy();
+    expect(screen.getByText("Rolling-origin, 5 months")).toBeTruthy();
     expect(screen.getByText("0.8400")).toBeTruthy();
   });
 

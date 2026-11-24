@@ -1,64 +1,66 @@
 # ATF Fraud Detection Case — ML Solution, Kafka Event Pipeline & Operations Dashboard
 
-**Repositório:** https://github.com/leorossi08/atf-challenge-fraud-detection
+**Repository:** https://github.com/leorossi08/atf-challenge-fraud-detection
 
-Solução completa para o **Case de Prevenção a Fraudes (Janeiro/2026)**, combinando:
-1. **Ciência de Dados & Machine Learning (executado remotamente via `colab-cli` em VM High-RAM do Google Colab):**
-   - Exploração de 523.525 transações históricas de 2025 (`data/transacoes_historico_2025.csv`) e identificação dos **4 Regimes Espaço-Temporais de Fraude** que concentram 100% das 20.485 fraudes.
-   - Engenharia de atributos determinística (`services/ml-inference-service/train.py`) e validação cruzada estratificada (5-Fold Stratified CV + Holdout intocado de 20% = 104.705 transações) comparando **XGBoost**, **LightGBM** e **Logistic Regression** (**ROC-AUC = 0,9855**, **PR-AUC = 0,6905–0,6963**).
-   - Artefatos pré-treinados baixados do Google Colab e versionados em `models/*.joblib` + `models/fraud_models_cv.metrics.json`.
-2. **Entregáveis Oficiais do Case:**
-   - **Notebook Único Executado:** [`Case_Fraude_Desenvolvimento.ipynb`](Case_Fraude_Desenvolvimento.ipynb) (código + células analíticas Markdown em todas as etapas + gráficos embutidos).
-   - **Arquivo `.zip` de Entrega:** [`Entrega_Case_Fraude_Jan2026.zip`](Entrega_Case_Fraude_Jan2026.zip) (também em `deliverables/`), contendo:
-     - `transacoes_jan2026_classificadas.csv`: base de janeiro/2026 (44.451 transações) classificada com `flag_fraude`, `probabilidade_fraude`, `flag_fraude_threshold_otimo` e `nivel_risco`.
-     - `Apresentacao_Case_Fraude_Jan2026.pdf`: apresentação executiva (7 slides widescreen 16:9) com diagnósticos de EDA, validação de modelos, política de duplo threshold e arquitetura em tempo real.
-     - `Case_Fraude_Desenvolvimento.ipynb` e documentação complementar em `documentacao_extra/`.
-3. **Inovação Arquitetural — Sistema de Detecção em Tempo Real (Kafka + Microsserviços + Dashboard):**
-   - **Dashboard Operacional (`frontend/`):** React 19 + TypeScript + Nginx; monitora a fila de transações em tempo real, filtra alertas de fraude, inspeciona atributos contextuais (estabelecimento, cidade, dispositivo, score) e exibe o *Model Card* com métricas de CV e Holdout.
-   - **Transaction Gateway (`services/transaction-gateway/`):** Spring Boot 3 + JPA/PostgreSQL + Kafka Producer; valida transações do case, grava o estado `QUEUED` e publica em `transacoes-solicitadas` particionado por cliente (`cardId`).
-   - **Apache Kafka (`compose.yaml`):** broker KRaft isolado na rede privada do Compose com tópicos de solicitação (`transacoes-solicitadas`), resultado (`transacoes-analisadas`) e Dead-Letter Topic (`transacoes-solicitadas.DLT`).
-   - **Fraud Analyzer (`services/fraud-analyzer/`):** Spring Boot + WebFlux + Kafka Consumer; consome solicitações, aciona o serviço de inferência ML com *retry* e DLT, e publica eventos `PROCESSING` e `COMPLETED`.
-   - **ML Inference Service (`services/ml-inference-service/`):** FastAPI que carrega o pipeline `.joblib` treinado no Colab e classifica transações em `< 5 ms`.
+End-to-end solution for the **Fraud Prevention Case (January/2026)**, combining:
+1. **Data Science & Machine Learning (run remotely via `colab-cli` on a High-RAM Google Colab VM, with optional GPU):**
+   - Exploration of 523,525 historical transactions from 2025 (`data/transacoes_historico_2025.csv`) and identification of the **4 spatio-temporal fraud regimes** that hold 100% of the 20,485 frauds.
+   - Feature engineering (`services/ml-inference-service/train.py`) with constants fit on training data only, and **month-by-month rolling-origin (walk-forward) validation, Jul–Dec/2025** (263,913 out-of-time transactions) comparing 8 models. Thresholds and the champion are chosen from prior months only. Champion: **LightGBM** (**ROC-AUC = 0.985**, **PR-AUC = 0.687**); the tree models are statistically tied (see [`model-evaluation.md`](model-evaluation.md)).
+   - Seasonality handling (December, Christmas proximity, holidays, vacation season) with an ablation and a December stress test.
+   - Pre-trained artifacts downloaded from Google Colab and versioned in `models/*.joblib` + `models/fraud_models_cv.metrics.json` + `models/domain_params.json`.
+2. **Official Case Deliverables:**
+   - **Single executed notebook:** [`Case_Fraude_Desenvolvimento.ipynb`](Case_Fraude_Desenvolvimento.ipynb) (code + analytical Markdown cells at every step + embedded charts).
+   - **Delivery `.zip`:** [`Entrega_Case_Fraude_Jan2026.zip`](Entrega_Case_Fraude_Jan2026.zip) (also in `deliverables/`), containing:
+     - `transacoes_jan2026_classificadas.csv`: the January/2026 file (44,451 transactions) classified with `flag_fraude`, `probabilidade_fraude`, `flag_fraude_threshold_otimo` and `nivel_risco`.
+     - `Apresentacao_Case_Fraude_Jan2026.pdf`: executive presentation (widescreen 16:9) with EDA diagnostics, model validation, the dual-threshold policy and the real-time architecture.
+     - `Case_Fraude_Desenvolvimento.ipynb` and extra documentation in `extra_documentation/`.
+3. **Architectural innovation — real-time detection system (Kafka + microservices + dashboard):**
+   - **Operations Dashboard (`frontend/`):** React 19 + TypeScript + Nginx; monitors the transaction queue in real time, filters fraud alerts, inspects contextual attributes (merchant, city, device, score) and shows the *Model Card* with validation metrics.
+   - **Transaction Gateway (`services/transaction-gateway/`):** Spring Boot 3 + JPA/PostgreSQL + Kafka Producer; validates case transactions, stores the `QUEUED` state and publishes to `transacoes-solicitadas`, partitioned by customer (`cardId`).
+   - **Apache Kafka (`compose.yaml`):** KRaft broker isolated on the Compose private network with request (`transacoes-solicitadas`), result (`transacoes-analisadas`) and Dead-Letter (`transacoes-solicitadas.DLT`) topics.
+   - **Fraud Analyzer (`services/fraud-analyzer/`):** Spring Boot + WebFlux + Kafka Consumer; consumes requests, calls the ML inference service with *retry* and DLT, and publishes `PROCESSING` and `COMPLETED` events.
+   - **ML Inference Service (`services/ml-inference-service/`):** FastAPI that loads the `.joblib` pipeline trained on Colab (plus `domain_params.json`) and classifies transactions in `< 10 ms`.
 
 ---
 
-## Principais Insights do Case
+## Key Case Insights
 
-| Regime Espaço-Temporal Descoberto | Janela Horária | Escopo Geográfico | Volume (2025) | Fraudes (2025) | Taxa de Fraude | Taxa c/ Novo Mobile |
+| Discovered Spatio-Temporal Regime | Time Window | Geographic Scope | Volume (2025) | Frauds (2025) | Fraud Rate | Rate w/ New Mobile |
 | --- | --- | --- | ---: | ---: | ---: | ---: |
-| **R1: Postos de Combustível (`Fuel`)** | 00h às 08h | São Paulo e Rio de Janeiro | 5.495 | 2.633 | **47,92%** | **80,90%** |
-| **R2: Alimentação (`Food & Beverage`)** | 12h às 14h | Sul e Sudeste (5 capitais) | 9.274 | 4.449 | **47,97%** | **80,65%** |
-| **R3: E-commerce Sazonal de Fim de Ano** | 20h às 21h (Dez) | Nacional (7 capitais) | 779 | 446 | **57,25%** | **83,72%** |
-| **R4: Janela Noturna Multi-Estabelecimento** | 22h às 23h | Nacional (Todos os setores) | 43.614 | 12.957 | **29,71%** | **65,47%** |
-| **Zona Segura (Fora dos 4 Regimes)** | Demais horários | Nacional | 464.363 | 0 | **0,00%** | **0,00%** |
+| **R1: Fuel stations (`Fuel`)** | 00h–08h | São Paulo and Rio de Janeiro | 5,495 | 2,633 | **47.92%** | **80.90%** |
+| **R2: Food & Beverage (`Food & Beverage`)** | 12h–14h | South and Southeast (5 capitals) | 9,274 | 4,449 | **47.97%** | **80.65%** |
+| **R3: Seasonal year-end e-commerce** | 20h–21h (Dec) | Nationwide (7 capitals) | 779 | 446 | **57.25%** | **83.72%** |
+| **R4: Multi-merchant late-night window** | 22h–23h | Nationwide (all sectors) | 43,614 | 12,957 | **29.71%** | **65.47%** |
+| **Safe zone (outside the 4 regimes)** | All other hours | Nationwide | 464,363 | 0 | **0.00%** | **0.00%** |
 
-- **Falha do Score Legado:** O atributo `score_interno` (0–1000) possui correlação de `-0,0028` com a fraude real (média `500,4` em legítimas vs. `499,3` em fraudes).
-- **Classificação de Janeiro/2026 (`44.451` transações):**
-  - **Volume esperado (soma das probabilidades calibradas):** `1.681,3` fraudes (`3,78%`), alinhado à taxa histórica de janeiro/2025 (`3,73%`).
-  - **Bloqueio Automático (`p >= 0,50`):** `1.314` transações sinalizadas (`2,96%`), protegendo **R$ 40.298,20** com **70,0% de precisão** e apenas **0,97% de falsos positivos**.
-  - **Política com Step-Up Auth / 2FA (`p >= 0,314`, ótimo F1):** `2.018` transações monitoradas (`4,54%`), protegendo **R$ 61.274,61** e elevando o **Recall para 72,42%**.
+- **Legacy score failure:** `score_interno` (0–1000) has a correlation of `-0.0028` with actual fraud (mean `500.4` on legitimate vs `499.3` on frauds).
+- **Seasonality:** real seasonality exists only in December (R3 appears, R4 rises from ≈ 29% to 37%, overall rate 3.7–3.9% → 5.42%). Calendar features gave **no measurable gain** (PR-AUC 0.6874 vs 0.6882 without), and the Jan–Nov model underestimates December by ≈ 0.9 pp; the Step-Up tier absorbs it. With only one year of data, a December effect and a holiday effect cannot be separated.
+- **January/2026 classification (`44,451` transactions, unlabeled):**
+  - **Expected volume (sum of probabilities):** `1,682.8` frauds (`3.79%`), in line with January/2025 (`3.73%`) — an estimate, not a validation.
+  - **Automatic block (`p >= 0.50`):** `1,315` transactions flagged (`2.96%`), protecting **R$ 39,958.90** at **70.8% precision** and **0.93% false-positive rate** (out-of-time test).
+  - **Step-Up Auth / 2FA policy (`p >= 0.288`, walk-forward F1 optimum):** `2,324` transactions monitored (`5.23%`), **R$ 69,400.10** protected, raising **Recall from 53.2% to 73.1%** (+2,133 frauds, +3,288 legitimate customers challenged).
 
 ---
 
-## Como Executar a Stack Local (Docker Compose)
+## How to Run the Local Stack (Docker Compose)
 
 ```bash
 cp .env.example .env
-# Defina uma senha local para POSTGRES_PASSWORD no arquivo .env
+# Set a local password for POSTGRES_PASSWORD in the .env file
 docker compose up --build
 ```
 
-Serviços publicados exclusivamente em loopback (`127.0.0.1`):
+Services published on loopback only (`127.0.0.1`):
 
-| Serviço | URL |
+| Service | URL |
 | --- | --- |
-| Dashboard Operacional (React) | http://localhost:3000 |
+| Operations Dashboard (React) | http://localhost:3000 |
 | Transaction Gateway API (Spring Boot) | http://localhost:8080 |
 | ML Inference API Docs (FastAPI) | http://localhost:8000/docs |
 | ML Inference Health | http://localhost:8000/health |
 | Model Evaluation Metrics | http://localhost:8000/metrics |
 
-Para enviar transações reais da base de janeiro/2026 pela fila Kafka:
+To send real transactions from the January/2026 file through the Kafka queue:
 
 ```bash
 python3 scripts/send_demo_transactions.py 25
@@ -67,24 +69,34 @@ bash scripts/smoke-test-flow.sh
 
 ---
 
-## Como Reproduzir o Treinamento no Google Colab via `colab-cli`
+## How to Reproduce the Training on Google Colab via `colab-cli`
 
-Todo o processamento pesado de ML foi executado no Google Colab (`--high-mem`) e aqui no repositório consumimos apenas os arquivos `.joblib` e `.metrics.json`. Para reexecutar no Colab:
+All heavy ML work runs on Google Colab (`--high-mem`, T4 GPU by default for XGBoost/CatBoost); this repository only consumes the `.joblib` and `.metrics.json` files. To re-run on Colab:
 
 ```bash
-bash scripts/colab_train_and_score.sh
+GPU=T4 bash scripts/colab_train_and_score.sh     # GPU=none for a CPU-only VM
 ```
 
-Para regerar o Notebook executado, a Apresentação `.pdf` e o pacote `.zip` localmente a partir dos artefatos `.joblib`:
+Training runs as a background process on the VM and logs to `/content/train.log`; the script streams it. To follow it from a second terminal:
 
 ```bash
+watch -n 10 'colab exec -s atf-fraud -f scripts/colab_tail.py --env N=30'
+colab log -s atf-fraud -n 20
+```
+
+The protocol ablation that attributes the metric drop between the legacy and the current evaluation (`deliverables/ablation_protocol_drop.md`) is reproduced with `JOB=ablation bash scripts/colab_train_and_score.sh`.
+
+To regenerate the figures, the executed notebook, the presentation `.pdf` and the `.zip` locally from the artifacts:
+
+```bash
+.venv/bin/python scripts/render_artefact_charts.py
+.venv/bin/python scripts/render_architecture_diagrams.py
 .venv/bin/python scripts/build_notebook.py
 .venv/bin/python scripts/build_presentation_and_zip.py
 ```
 
----
 
-## Testes Automatizados
+## Automated Tests
 
 ```bash
 .venv/bin/pytest services/ml-inference-service/test_inference.py

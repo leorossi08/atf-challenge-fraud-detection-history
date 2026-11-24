@@ -10,6 +10,8 @@ Fraud Detection Case:
 """
 import json
 import zipfile
+
+import pandas as pd
 from pathlib import Path
 
 from reportlab.lib import colors
@@ -140,7 +142,7 @@ def draw_modern_content_bg(c: canvas.Canvas, title: str, kicker: str, page_num: 
     c.line(0.55 * inch, 0.44 * inch, SLIDE_W - 0.55 * inch, 0.44 * inch)
     c.setFillColor(MUTED)
     c.setFont(FONT_REG, 8.2)
-    c.drawString(0.55 * inch, 0.21 * inch, "Case Prevenção a Fraudes (Artefact)  ·  Machine Learning, Apache Kafka & Real-Time Operations Dashboard")
+    c.drawString(0.55 * inch, 0.21 * inch, "Fraud Prevention Case (Artefact)  ·  Machine Learning, Apache Kafka & Real-Time Operations Dashboard")
     c.setFillColor(NAVY)
     c.setFont(FONT_BOLD, 8.5)
     c.drawRightString(SLIDE_W - 0.55 * inch, 0.21 * inch, f"{page_num:02d} / {total_pages:02d}")
@@ -223,27 +225,27 @@ def draw_cover_slide(c: canvas.Canvas, jan: dict):
     c.roundRect(0.85 * inch, 5.65 * inch, 3.55 * inch, 0.34 * inch, 12, stroke=0, fill=1)
     c.setFillColor(colors.HexColor("#FF4D94"))
     c.setFont(FONT_BOLD, 8.8)
-    c.drawString(1.03 * inch, 5.77 * inch, "CASE DATA SCIENCE  ·  PREVENÇÃO A FRAUDES")
+    c.drawString(1.03 * inch, 5.77 * inch, "DATA SCIENCE CASE  ·  FRAUD PREVENTION")
 
     # Hero Title
     c.setFillColor(PAPER)
     c.setFont(FONT_DISP_BLACK, 34)
-    c.drawString(0.85 * inch, 5.05 * inch, "Detecção de Fraudes em Tempo Real")
+    c.drawString(0.85 * inch, 5.05 * inch, "Real-Time Fraud Detection")
     c.setFont(FONT_DISP, 24)
     c.setFillColor(colors.HexColor("#BFD3FF"))
-    c.drawString(0.85 * inch, 4.62 * inch, "Modelagem Preditiva, Streaming Kafka & Operação Janeiro/2026")
+    c.drawString(0.85 * inch, 4.62 * inch, "Predictive Modeling, Kafka Streaming & January/2026 Operations")
 
     # Subtitle
     c.setFillColor(colors.HexColor("#CBD5E1"))
     c.setFont(FONT_REG, 11.5)
-    c.drawString(0.85 * inch, 3.92 * inch, "Solução ponta a ponta combinando Engenharia de Atributos sobre 523.525 transações históricas,")
-    c.drawString(0.85 * inch, 3.66 * inch, "política de decisão em Duplo Threshold e arquitetura assíncrona Spring Boot + Kafka + FastAPI + React.")
+    c.drawString(0.85 * inch, 3.92 * inch, "End-to-end solution combining feature engineering over 523,525 historical transactions,")
+    c.drawString(0.85 * inch, 3.66 * inch, "a dual-threshold decision policy and an async Spring Boot + Kafka + FastAPI + React architecture.")
 
     # 3 Hero Metric Badges on Cover
     cover_kpis = [
-        ("0,9855", "ROC-AUC no Holdout (20%)", ELECTRIC),
-        ("100%", "Das fraudes mapeadas em 4 regimes", MAGENTA),
-        (f"{jan['flagged_at_0_50']:,} / {jan['flagged_at_optimal_f1']:,}", "Fraudes sinalizadas Jan/2026", CYAN),
+        ("0.9848", "Out-of-Time ROC-AUC (Jul–Dec)", ELECTRIC),
+        ("100%", "Of frauds mapped to 4 regimes", MAGENTA),
+        (f"{jan['flagged_at_0_50']:,} / {jan['flagged_at_optimal_f1']:,}", "Frauds flagged Jan/2026", CYAN),
     ]
     for idx, (val, lbl, col) in enumerate(cover_kpis):
         bx = 0.85 * inch + idx * 3.85 * inch
@@ -275,6 +277,11 @@ def build_pdf():
     register_fonts()
     report = json.loads(METRICS_PATH.read_text(encoding="utf-8"))
     jan = report["january_2026_forecast"]
+    jan_scored = pd.read_csv(BASE_DIR / "deliverables" / "transacoes_jan2026_classificadas.csv")
+
+    def sector_rate(name: str) -> float:
+        return float(jan_scored.loc[jan_scored["tipo_estabelecimento"] == name, "flag_fraude"].mean() * 100.0)
+
     xgb_05 = report["test_metrics_at_threshold_0_5"]["xgboost"]
     xgb_opt = report["test_metrics_at_optimal_f1_threshold"]["xgboost"]
     lgb_05 = report["test_metrics_at_threshold_0_5"]["lightgbm"]
@@ -306,32 +313,32 @@ def build_pdf():
     # ================= SLIDE 2: EXECUTIVE SUMMARY =================
     draw_modern_content_bg(
         c,
-        "Resumo Executivo: O Desafio e a Solução Proposta",
-        "Visão Geral · Contexto de Negócio e Impacto Esperado",
+        "Executive Summary: The Challenge and the Proposed Solution",
+        "Overview · Business Context and Expected Impact",
         2,
     )
-    draw_kpi_box(c, 0.55 * inch, 5.05 * inch, 2.9 * inch, 1.22 * inch, "Base Histórica 2025", "523.525", "20.485 fraudes (3,91% da base)")
-    draw_kpi_box(c, 3.65 * inch, 5.05 * inch, 2.9 * inch, 1.22 * inch, "Performance Holdout (20%)", "0,9855 AUC", "PR-AUC: 0,6905 (17,7x sobre baseline)")
-    draw_kpi_box(c, 6.75 * inch, 5.05 * inch, 2.9 * inch, 1.22 * inch, "Base Janeiro/2026", "44.451", "100% classificada com score e tier")
-    draw_kpi_box(c, 9.85 * inch, 5.05 * inch, 2.9 * inch, 1.22 * inch, "Fraudes Detectadas Jan/26", "1.314 / 2.018", "R$ 40,3k (@0.50) a R$ 61,3k (@0.314)", highlight=True)
+    draw_kpi_box(c, 0.55 * inch, 5.05 * inch, 2.9 * inch, 1.22 * inch, "2025 Historical Data", "523,525", "20,485 frauds (3.91% of the base)")
+    draw_kpi_box(c, 3.65 * inch, 5.05 * inch, 2.9 * inch, 1.22 * inch, "Out-of-Time Performance (Jul–Dec)", f"{lgb_05['roc_auc']:.4f} AUC", f"PR-AUC: {lgb_05['average_precision']:.4f} (~17x over baseline)")
+    draw_kpi_box(c, 6.75 * inch, 5.05 * inch, 2.9 * inch, 1.22 * inch, "January/2026 Data", "44,451", "100% classified with score and tier")
+    draw_kpi_box(c, 9.85 * inch, 5.05 * inch, 2.9 * inch, 1.22 * inch, "Frauds Flagged Jan/26", f"{jan['flagged_at_0_50']:,} / {jan['flagged_at_optimal_f1']:,}", f"R$ {jan['amount_flagged_at_0_50_brl']/1000:.1f}k (@0.50) to R$ {jan['amount_flagged_at_optimal_brl']/1000:.1f}k (@{jan['optimal_f1_threshold']:.3f})", highlight=True)
 
-    draw_card(c, 0.55 * inch, 0.70 * inch, 5.95 * inch, 4.10 * inch, "1. O Desafio de Negócio", accent_bar=NAVY)
+    draw_card(c, 0.55 * inch, 0.70 * inch, 5.95 * inch, 4.10 * inch, "1. The Business Challenge", accent_bar=NAVY)
     p1 = Paragraph(
-        "• <b>Escala vs. Precisão:</b> O processo manual atual é gargalo frente ao volume de ~44,5 mil transações/mês, gerando perdas por fraudes não detectadas a tempo.<br/><br/>"
-        "• <b>Experiência do Cliente Legítimo:</b> Bloqueios preventivos mal calibrados geram atrito severo e perda de receita em clientes bons.<br/><br/>"
-        "• <b>Falha do Score Legado:</b> Nossa análise comprovou que o <i>score_interno</i> atual (0–1000) possui correlação nula (-0,0028) com a ocorrência real de fraude.<br/><br/>"
-        "• <b>Nossa Solução:</b> Modelo de Gradient Boosting + Pipeline de Mensageria Assíncrona (Apache Kafka + Spring Boot + FastAPI + React Dashboard) com decisão em camadas.",
+        "• <b>Scale vs. Precision:</b> The current manual process is a bottleneck against a volume of ~44.5k transactions/month, causing losses from frauds not detected in time.<br/><br/>"
+        "• <b>Legitimate Customer Experience:</b> Poorly calibrated preventive blocks create severe friction and lost revenue on good customers.<br/><br/>"
+        "• <b>Legacy Score Failure:</b> Our analysis showed that the current <i>score_interno</i> (0–1000) has essentially zero correlation (-0.0028) with actual fraud.<br/><br/>"
+        "• <b>Our Solution:</b> A Gradient Boosting model + an async messaging pipeline (Apache Kafka + Spring Boot + FastAPI + React Dashboard) with tiered decisions.",
         bullet_style,
     )
     p1.wrapOn(c, 5.55 * inch, 3.3 * inch)
     p1.drawOn(c, 0.75 * inch, 1.25 * inch)
 
-    draw_card(c, 6.80 * inch, 0.70 * inch, 5.95 * inch, 4.10 * inch, "2. Principais Entregas e Destaques Técnicos", accent_bar=MAGENTA)
+    draw_card(c, 6.80 * inch, 0.70 * inch, 5.95 * inch, 4.10 * inch, "2. Key Deliverables and Technical Highlights", accent_bar=MAGENTA)
     p2 = Paragraph(
-        "• <b>Descoberta dos 4 Regimes Espaço-Temporais:</b> Identificamos que 100% das fraudes históricas ocorrem em 4 janelas horárias/regionais específicas, fortemente amplificadas por novos dispositivos mobile (risco até 83,7%).<br/><br/>"
-        "• <b>Validação Cruzada Rigorosa (Colab High-RAM):</b> 5-Fold Stratified CV sobre 418.820 transações de desenvolvimento e avaliação cega em 104.705 transações de holdout.<br/><br/>"
-        "• <b>Política de Duplo Threshold:</b> Bloqueio automático em p >= 0,50 (70,0% de precisão, <1% de falso positivo) e Autenticação Step-Up (2FA) em 0,314 <= p < 0,50 (elevando o Recall para 72,4%).<br/><br/>"
-        "• <b>Plataforma Full-Stack Pronta para Produção:</b> Microsserviços desacoplados via Kafka com Dead-Letter Topic (DLT) e Dashboard operacional em tempo real.",
+        "• <b>Discovery of the 4 Spatio-Temporal Regimes:</b> 100% of historical frauds occur in 4 specific time/region windows, strongly amplified by new mobile devices (risk up to 83.7%).<br/><br/>"
+        "• <b>Rigorous Out-of-Time Validation (Colab, GPU optional):</b> month-by-month rolling-origin validation (Jul–Dec/2025, 263,913 transactions); thresholds and champion chosen using prior months only.<br/><br/>"
+        "• <b>Dual-Threshold Policy:</b> automatic block at p >= 0.50 (70.8% precision, <1% false positives) and Step-Up Auth (2FA) at 0.288 <= p < 0.50 (raising Recall to 73.1%).<br/><br/>"
+        "• <b>Production-Ready Full-Stack Platform:</b> Microservices decoupled via Kafka with a Dead-Letter Topic (DLT) and a real-time operations dashboard.",
         bullet_style,
     )
     p2.wrapOn(c, 5.55 * inch, 3.3 * inch)
@@ -341,8 +348,8 @@ def build_pdf():
     # ================= SLIDE 3: EDA & 4 SPATIO-TEMPORAL REGIMES =================
     draw_modern_content_bg(
         c,
-        "Diagnóstico Exploratório: Os 4 Regimes Espaço-Temporais de Fraude",
-        "Análise Exploratória de Dados (EDA) · Histórico 2025 (523.525 Transações)",
+        "Exploratory Diagnosis: The 4 Spatio-Temporal Fraud Regimes",
+        "Exploratory Data Analysis (EDA) · 2025 History (523,525 Transactions)",
         3,
     )
     draw_card(c, 0.55 * inch, 2.72 * inch, 12.2 * inch, 3.58 * inch)
@@ -350,13 +357,13 @@ def build_pdf():
     if fig1.is_file():
         c.drawImage(str(fig1), 0.70 * inch, 2.80 * inch, width=11.9 * inch, height=3.42 * inch, preserveAspectRatio=True)
 
-    draw_card(c, 0.55 * inch, 0.62 * inch, 12.2 * inch, 1.92 * inch, "Síntese dos 4 Regimes Críticos Descobertos na Base 2025", accent_bar=ELECTRIC)
+    draw_card(c, 0.55 * inch, 0.62 * inch, 12.2 * inch, 1.92 * inch, "Summary of the 4 Critical Regimes Found in the 2025 Data", accent_bar=ELECTRIC)
     table_data = [
-        ["Regime Identificado", "Janela Horária", "Escopo Geográfico", "Volume 2025", "Fraudes 2025", "Taxa de Fraude", "Taxa c/ Novo Mobile"],
-        ["R1: Postos de Combustível (Fuel)", "00h às 08h", "São Paulo e Rio de Janeiro", "5.495", "2.633", "47,92%", "80,90%"],
-        ["R2: Alimentação (Food & Beverage)", "12h às 14h", "Sul e Sudeste (5 capitais)", "9.274", "4.449", "47,97%", "80,65%"],
-        ["R3: E-commerce Sazonal Natal", "20h às 21h (Dez)", "Nacional (7 capitais)", "779", "446", "57,25%", "83,72%"],
-        ["R4: Janela Noturna Multi-Setor", "22h às 23h", "Nacional (Todos os setores)", "43.614", "12.957", "29,71%", "65,47%"],
+        ["Regime", "Time Window", "Geographic Scope", "2025 Volume", "2025 Frauds", "Fraud Rate", "Rate w/ New Mobile"],
+        ["R1: Fuel Stations", "00h–08h", "São Paulo and Rio de Janeiro", "5,495", "2,633", "47.92%", "80.90%"],
+        ["R2: Food & Beverage", "12h–14h", "South and Southeast (5 capitals)", "9,274", "4,449", "47.97%", "80.65%"],
+        ["R3: Seasonal Christmas E-commerce", "20h–21h (Dec)", "Nationwide (7 capitals)", "779", "446", "57.25%", "83.72%"],
+        ["R4: Multi-Sector Late Night", "22h–23h", "Nationwide (all sectors)", "43,614", "12,957", "29.71%", "65.47%"],
     ]
     t = Table(table_data, colWidths=[2.5 * inch, 1.3 * inch, 2.2 * inch, 1.2 * inch, 1.2 * inch, 1.4 * inch, 1.8 * inch])
     t.setStyle(
@@ -384,8 +391,8 @@ def build_pdf():
     # ================= SLIDE 4: MODEL BENCHMARK =================
     draw_modern_content_bg(
         c,
-        "Modelagem Preditiva e Validação Cruzada (5-Fold CV & Holdout 20%)",
-        "Engenharia de Atributos · Treinamento no Google Colab High-RAM",
+        "Predictive Modeling and Out-of-Time Validation (Rolling-Origin, Jul–Dec/2025)",
+        "Feature Engineering · Training on Google Colab High-RAM (GPU optional)",
         4,
     )
     draw_card(c, 0.55 * inch, 2.72 * inch, 12.2 * inch, 3.58 * inch)
@@ -393,17 +400,17 @@ def build_pdf():
     if fig2.is_file():
         c.drawImage(str(fig2), 0.70 * inch, 2.80 * inch, width=11.9 * inch, height=3.42 * inch, preserveAspectRatio=True)
 
-    draw_card(c, 0.55 * inch, 0.62 * inch, 12.2 * inch, 1.96 * inch, "Benchmark de 8 Modelos: 5-Fold CV, Holdout (20%), Validação Cronológica (Nov–Dez) e Latência", accent_bar=ELECTRIC)
+    draw_card(c, 0.55 * inch, 0.62 * inch, 12.2 * inch, 1.96 * inch, "8-Model Benchmark: Pooled Out-of-Time (Jul–Dec), Nov–Dec, and Latency", accent_bar=ELECTRIC)
     bench_order = [
-        ("lightgbm", "LightGBM ★ (Campeão)"),
+        ("lightgbm", "LightGBM ★ (Champion)"),
         ("soft_voting_ensemble", "Soft-Voting Ensemble"),
-        ("xgboost", "XGBoost (Regularizado)"),
+        ("xgboost", "XGBoost (Regularized)"),
         ("catboost", "CatBoost"),
         ("hist_gradient_boosting", "HistGradientBoosting"),
         ("random_forest", "Random Forest"),
         ("logistic_regression", "Logistic Regression"),
     ]
-    m_data = [["Modelo", "Holdout PR-AUC", "Chrono PR-AUC", "ROC-AUC", "Brier", "F1 @0.50", "F1 @Ótimo", "p50 (ms)"]]
+    m_data = [["Model", "Pooled PR-AUC", "Nov–Dec PR-AUC", "ROC-AUC", "Brier", "F1 @0.50", "F1 @Walk-fwd thr.", "p50 (ms)"]]
     for key, label in bench_order:
         t05 = report["test_metrics_at_threshold_0_5"][key]
         topt = report["test_metrics_at_optimal_f1_threshold"][key]
@@ -445,8 +452,8 @@ def build_pdf():
     # ================= SLIDE 5: INTERPRETABILITY & THRESHOLD STRATEGY =================
     draw_modern_content_bg(
         c,
-        "Interpretabilidade e Política de Decisão em Duplo Threshold",
-        "Equilíbrio entre Prevenção de Perdas e Experiência do Cliente Legítimo",
+        "Interpretability and Dual-Threshold Decision Policy",
+        "Balancing Loss Prevention and Legitimate Customer Experience",
         5,
     )
     draw_card(c, 0.55 * inch, 2.72 * inch, 12.2 * inch, 3.58 * inch)
@@ -454,13 +461,13 @@ def build_pdf():
     if fig3.is_file():
         c.drawImage(str(fig3), 0.70 * inch, 2.80 * inch, width=11.9 * inch, height=3.42 * inch, preserveAspectRatio=True)
 
-    draw_card(c, 0.55 * inch, 0.62 * inch, 12.2 * inch, 1.92 * inch, "Política Operacional Recomendada por Faixa de Score (Probabilidade Calibrada p)", accent_bar=MAGENTA)
+    draw_card(c, 0.55 * inch, 0.62 * inch, 12.2 * inch, 1.92 * inch, "Recommended Operating Policy by Score Band (Calibrated Probability p)", accent_bar=MAGENTA)
     policy_data = [
-        ["Faixa de Score (p)", "Nível de Risco", "Ação Operacional Recomendada", "Experiência do Cliente", "Performance no Holdout (104.705 tx)"],
-        ["p < 0,10", "BAIXO (90,7%)", "Aprovação Instantânea (Straight-Through)", "Zero atrito (< 10 ms)", "Zero fraudes fora dos 4 regimes críticos"],
-        ["0,10 <= p < 0,314", "MODERADO (4,8%)", "Aprovação com Monitoramento Passivo", "Zero bloqueio no checkout", "Retém 98,0% de especificidade global"],
-        ["0,314 <= p < 0,500", "ALTO (1,6%)", "Autenticação Step-Up (Push 2FA / Biometria App)", "Confirmação rápida em 1 clique", "Eleva Recall de 55,7% para 72,4% (+685 fraudes)"],
-        ["p >= 0,500", "CRÍTICO (2,9%)", "Bloqueio Preventivo Automático + Alerta", "Proteção imediata da conta", "Precision de 70,0% e FPR de apenas 0,97%"],
+        ["Score Band (p)", "Risk Level", "Recommended Action", "Customer Experience", "Out-of-Time Performance (263,913 tx)"],
+        ["p < 0.10", "LOW (90.6%)", "Instant Approval (Straight-Through)", "Zero friction (< 10 ms)", "No frauds outside the 4 critical regimes"],
+        ["0.10 <= p < 0.288", "MODERATE (4.1%)", "Approval with Passive Monitoring", "No checkout block", "Keeps 97.8% of legitimate customers unbothered"],
+        ["0.288 <= p < 0.500", "HIGH (2.3%)", "Step-Up Authentication (Push 2FA / App Biometrics)", "Quick 1-click confirmation", "Raises Recall from 53.2% to 73.1% (+2,133 frauds)"],
+        ["p >= 0.500", "CRITICAL (3.0%)", "Automatic Preventive Block + Alert", "Immediate account protection", "70.8% Precision and only 0.93% FPR"],
     ]
     tp = Table(policy_data, colWidths=[1.5 * inch, 1.5 * inch, 3.1 * inch, 2.3 * inch, 3.6 * inch])
     tp.setStyle(
@@ -487,8 +494,8 @@ def build_pdf():
     # ================= SLIDE 6: JANUARY 2026 RESULTS =================
     draw_modern_content_bg(
         c,
-        "Resultados da Classificação: Base Janeiro/2026 (44.451 Transações)",
-        "Projeção de Risco, Distribuição por Categoria e Impacto Financeiro",
+        "Classification Results: January/2026 Data (44,451 Transactions)",
+        "Risk Projection, Category Breakdown and Financial Impact",
         6,
     )
     draw_card(c, 0.55 * inch, 2.75 * inch, 12.2 * inch, 3.55 * inch)
@@ -496,12 +503,12 @@ def build_pdf():
     if fig4.is_file():
         c.drawImage(str(fig4), 0.70 * inch, 2.83 * inch, width=11.9 * inch, height=3.38 * inch, preserveAspectRatio=True)
 
-    draw_card(c, 0.55 * inch, 0.62 * inch, 12.2 * inch, 1.98 * inch, "Resumo Executivo da Base Classificada (transacoes_jan2026_classificadas.csv)", accent_bar=ELECTRIC)
+    draw_card(c, 0.55 * inch, 0.62 * inch, 12.2 * inch, 1.98 * inch, "Executive Summary of the Classified File (transacoes_jan2026_classificadas.csv)", accent_bar=ELECTRIC)
     p_jan = Paragraph(
-        f"• <b>Consistência Sazonal:</b> O volume esperado de fraudes em Janeiro/2026 (soma das probabilidades calibradas) é de <b>{jan['expected_fraud_volume_sum_probs']:.1f} transações ({jan['expected_fraud_rate_mean_prob']*100:.2f}%)</b>, alinhado à taxa histórica de Janeiro/2025 (3,73%).<br/>"
-        f"• <b>Bloqueio Automático (flag_fraude = True @ p >= 0,50):</b> <b>{jan['flagged_at_0_50']:,} transações ({jan['flagged_rate_at_0_50']*100:.2f}%)</b> classificadas como fraude de alta certeza, protegendo <b>R$ {jan['amount_flagged_at_0_50_brl']:,.2f}</b> em valor transacionado direto.<br/>"
-        f"• <b>Cobertura Expandida Step-Up (flag_fraude_threshold_otimo = True @ p >= 0,314):</b> <b>{jan['flagged_at_optimal_f1']:,} transações ({jan['flagged_rate_at_optimal_f1']*100:.2f}%)</b> sob proteção ativa (R$ {jan['amount_flagged_at_optimal_brl']:,.2f}), com 40.320 transações (90,7%) aprovadas no tier BAIXO sem atrito.<br/>"
-        "• <b>Setores Mais Visados em Jan/2026:</b> Postos de Combustível (Fuel: 6,36% de taxa de fraude prevista @0.50) e Alimentação (Food & Beverage: 5,56%), seguidos pelos demais setores concentrados na janela noturna das 22h–23h.",
+        f"• <b>Seasonal Consistency:</b> The expected fraud volume in January/2026 (sum of probabilities) is <b>{jan['expected_fraud_volume_sum_probs']:.1f} transactions ({jan['expected_fraud_rate_mean_prob']*100:.2f}%)</b>, in line with the January/2025 rate (3.73%). This is an estimate: January has no labels.<br/>"
+        f"• <b>Automatic Block (flag_fraude = True @ p >= 0.50):</b> <b>{jan['flagged_at_0_50']:,} transactions ({jan['flagged_rate_at_0_50']*100:.2f}%)</b> classified as high-certainty fraud, protecting <b>R$ {jan['amount_flagged_at_0_50_brl']:,.2f}</b> in direct transaction value.<br/>"
+        f"• <b>Expanded Step-Up Coverage (flag_fraude_threshold_otimo = True @ p >= {jan['optimal_f1_threshold']:.3f}):</b> <b>{jan['flagged_at_optimal_f1']:,} transactions ({jan['flagged_rate_at_optimal_f1']*100:.2f}%)</b> under active protection (R$ {jan['amount_flagged_at_optimal_brl']:,.2f}), with {jan['risk_tier_counts'].get('BAIXO', 0):,} transactions ({jan['risk_tier_counts'].get('BAIXO', 0)/jan['total_transactions']*100:.1f}%) approved in the LOW tier with no friction.<br/>"
+        f"• <b>Most Targeted Sectors in Jan/2026:</b> Fuel ({sector_rate('Fuel'):.2f}% predicted fraud rate @0.50) and Food & Beverage ({sector_rate('Food & Beverage'):.2f}%), followed by the other sectors concentrated in the 22h–23h window.",
         ParagraphStyle("BulletCompact", parent=bullet_style, fontSize=9.1, leading=12.8, spaceAfter=3),
     )
     p_jan.wrapOn(c, 11.7 * inch, 1.45 * inch)
@@ -511,8 +518,8 @@ def build_pdf():
     # ================= SLIDE 7: REAL-TIME KAFKA & DASHBOARD ARCHITECTURE =================
     draw_modern_content_bg(
         c,
-        "Inovação: Arquitetura do Sistema (Kafka + Microsserviços + Colab)",
-        "Da Modelagem Remota no Google Colab à Operação Real-Time",
+        "Innovation: System Architecture (Kafka + Microservices + Colab)",
+        "From Remote Modeling on Google Colab to Real-Time Operation",
         7,
     )
     draw_card(c, 0.55 * inch, 0.68 * inch, 12.2 * inch, 5.62 * inch)
@@ -524,8 +531,8 @@ def build_pdf():
     # ================= SLIDE 8: CODE & PROJECT ARCHITECTURE =================
     draw_modern_content_bg(
         c,
-        "Arquitetura do Código e Organização do Repositório",
-        "Módulos, Contratos de Dados, Testes Automatizados e Artefatos",
+        "Code Architecture and Repository Layout",
+        "Modules, Data Contracts, Automated Tests and Artifacts",
         8,
     )
     draw_card(c, 0.55 * inch, 0.68 * inch, 12.2 * inch, 5.62 * inch)
@@ -537,37 +544,37 @@ def build_pdf():
     # ================= SLIDE 9: ROADMAP & RECOMMENDATIONS =================
     draw_modern_content_bg(
         c,
-        "Recomendações Estratégicas e Próximos Passos",
-        "Plano de Implantação e Evolução Contínua de Prevenção a Fraudes",
+        "Strategic Recommendations and Next Steps",
+        "Rollout Plan and Continuous Evolution of Fraud Prevention",
         9,
     )
     draw_card(c, 0.55 * inch, 0.75 * inch, 3.9 * inch, 5.45 * inch, "Curto Prazo (Semanas 1–4)", accent_bar=ELECTRIC)
     p_r1 = Paragraph(
-        "<b>1. Aposentadoria do Score Legado:</b><br/>Substituir imediatamente o <i>score_interno</i> pelo score probabilístico do pipeline XGBoost/LightGBM.<br/><br/>"
-        "<b>2. Ativação do Duplo Threshold:</b><br/>Configurar bloqueio automático em <b>p >= 0,50</b> e desafio Step-Up (2FA/Biometria) para a faixa <b>0,314 <= p < 0,50</b>.<br/><br/>"
-        "<b>3. Regra de Alerta para Novos Dispositivos:</b><br/>Exigir validação de dispositivo (Device Binding) em compras via <i>mobile</i> com <b>is_new_device=True</b> entre 22h–23h e 12h–14h.",
+        "<b>1. Retire the Legacy Score:</b><br/>Replace <i>score_interno</i> immediately with the probabilistic score of the LightGBM pipeline.<br/><br/>"
+        "<b>2. Activate the Dual Threshold:</b><br/>Configure automatic block at <b>p >= 0.50</b> and a Step-Up challenge (2FA/biometrics) for <b>0.288 <= p < 0.50</b>.<br/><br/>"
+        "<b>3. New-Device Alert Rule:</b><br/>Require device validation (Device Binding) on <i>mobile</i> purchases with <b>is_new_device=True</b> between 22h–23h and 12h–14h.",
         body_style,
     )
     p_r1.wrapOn(c, 3.45 * inch, 4.5 * inch)
     p_r1.drawOn(c, 0.75 * inch, 2.15 * inch)
 
-    draw_card(c, 4.70 * inch, 0.75 * inch, 3.9 * inch, 5.45 * inch, "Médio Prazo (Meses 2–3)", accent_bar=ROYAL)
+    draw_card(c, 4.70 * inch, 0.75 * inch, 3.9 * inch, 5.45 * inch, "Medium Term (Months 2–3)", accent_bar=ROYAL)
     p_r2 = Paragraph(
-        "<b>1. Feature Store em Tempo Real (Redis/Flink):</b><br/>Adicionar contadores de velocidade em janela deslizante (ex.: tentativas por cartão/device nos últimos 5 e 15 minutos).<br/><br/>"
-        "<b>2. Transactional Outbox Pattern:</b><br/>Evoluir a publicação PostgreSQL -> Kafka no <i>Transaction Gateway</i> com tabela Outbox para garantia atômica <i>exactly-once</i>.<br/><br/>"
-        "<b>3. Feedback Loop de Chargebacks:</b><br/>Integrar confirmações de fraude e contestações do cliente diretamente ao tópico Kafka para retreinamento mensal.",
+        "<b>1. Real-Time Feature Store (Redis/Flink):</b><br/>Add sliding-window velocity counters (e.g., attempts per card/device in the last 5 and 15 minutes).<br/><br/>"
+        "<b>2. Transactional Outbox Pattern:</b><br/>Evolve the PostgreSQL -> Kafka publication in the <i>Transaction Gateway</i> with an Outbox table for atomic <i>exactly-once</i> delivery.<br/><br/>"
+        "<b>3. Chargeback Feedback Loop:</b><br/>Feed fraud confirmations and customer disputes directly into a Kafka topic for monthly retraining; with a second year of data, re-test seasonal (holiday) effects.",
         body_style,
     )
     p_r2.wrapOn(c, 3.45 * inch, 4.5 * inch)
     p_r2.drawOn(c, 4.90 * inch, 2.15 * inch)
 
-    draw_card(c, 8.85 * inch, 0.75 * inch, 3.9 * inch, 5.45 * inch, "Governança e Entregáveis no .ZIP", accent_bar=MAGENTA)
+    draw_card(c, 8.85 * inch, 0.75 * inch, 3.9 * inch, 5.45 * inch, "Governance and Deliverables in the .ZIP", accent_bar=MAGENTA)
     p_r3 = Paragraph(
-        "<b>Conteúdo Entregue:</b><br/>"
-        "• <b>Case_Fraude_Desenvolvimento.ipynb:</b> Notebook único executável com EDA, modelagem e insights.<br/><br/>"
-        "• <b>transacoes_jan2026_classificadas.csv:</b> Base de Jan/2026 (44.451 linhas) com flag_fraude, probabilidade_fraude, flag_fraude_threshold_otimo e nivel_risco.<br/><br/>"
-        "• <b>Apresentacao_Case_Fraude_Jan2026.pdf:</b> Esta apresentação executiva.<br/><br/>"
-        "• <b>Repositório GitHub (Arquitetura Kafka + Dashboard):</b><br/>"
+        "<b>Delivered Content:</b><br/>"
+        "• <b>Case_Fraude_Desenvolvimento.ipynb:</b> Single executable notebook with EDA, modeling and insights.<br/><br/>"
+        "• <b>transacoes_jan2026_classificadas.csv:</b> Jan/2026 file (44,451 rows) with flag_fraude, probabilidade_fraude, flag_fraude_threshold_otimo e nivel_risco.<br/><br/>"
+        "• <b>Apresentacao_Case_Fraude_Jan2026.pdf:</b> This executive presentation.<br/><br/>"
+        "• <b>GitHub Repository (Kafka Architecture + Dashboard):</b><br/>"
         "<font color='#0046E1' size='8.6'><u>https://github.com/leorossi08/atf-challenge-fraud-detection</u></font>",
         body_style,
     )
@@ -584,19 +591,19 @@ def build_zip():
         (DELIVERABLES_DIR / "transacoes_jan2026_classificadas.csv", "transacoes_jan2026_classificadas.csv"),
         (PDF_PATH, "Apresentacao_Case_Fraude_Jan2026.pdf"),
         (BASE_DIR / "Case_Fraude_Desenvolvimento.ipynb", "Case_Fraude_Desenvolvimento.ipynb"),
-        (BASE_DIR / "models" / "fraud_models_cv.metrics.json", "documentacao_extra/fraud_models_cv.metrics.json"),
+        (BASE_DIR / "models" / "fraud_models_cv.metrics.json", "extra_documentation/fraud_models_cv.metrics.json"),
     ]
     if (BASE_DIR / "README.md").is_file():
-        files_to_pack.append((BASE_DIR / "README.md", "documentacao_extra/README_Arquitetura_Kafka_Dashboard.md"))
+        files_to_pack.append((BASE_DIR / "README.md", "extra_documentation/README_Kafka_Dashboard_Architecture.md"))
     if (BASE_DIR / "ARCHITECTURE.md").is_file():
-        files_to_pack.append((BASE_DIR / "ARCHITECTURE.md", "documentacao_extra/ARCHITECTURE_Diagramas.md"))
-    if (BASE_DIR / "avaliação-modelos.md").is_file():
-        files_to_pack.append((BASE_DIR / "avaliação-modelos.md", "documentacao_extra/avaliacao-modelos.md"))
+        files_to_pack.append((BASE_DIR / "ARCHITECTURE.md", "extra_documentation/ARCHITECTURE_Diagrams.md"))
+    if (BASE_DIR / "model-evaluation.md").is_file():
+        files_to_pack.append((BASE_DIR / "model-evaluation.md", "extra_documentation/model-evaluation.md"))
     if (BASE_DIR / "run.md").is_file():
-        files_to_pack.append((BASE_DIR / "run.md", "documentacao_extra/Guia_Execucao_Demo.md"))
+        files_to_pack.append((BASE_DIR / "run.md", "extra_documentation/Demo_Run_Guide.md"))
 
     for fig in sorted(FIGURES_DIR.glob("*.png")):
-        files_to_pack.append((fig, f"documentacao_extra/figures/{fig.name}"))
+        files_to_pack.append((fig, f"extra_documentation/figures/{fig.name}"))
 
     for target_zip in [ZIP_PATH, ZIP_DELIVERABLE_COPY]:
         with zipfile.ZipFile(target_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:

@@ -1,29 +1,28 @@
 #!/usr/bin/env python3
 """
-ATF Fraud Detection Case — Comprehensive ML Model Benchmark (ml-best-practices)
-Designed to execute on Google Colab (--high-mem):
-- Strict Featurization Ordering (chronological validation + untouched holdout test)
-- 7 Models compared on identical splits:
-  1. Naive Baseline (DummyClassifier)
-  2. Logistic Regression (Simple ML Baseline)
-  3. HistGradientBoostingClassifier (scikit-learn)
-  4. Random Forest (regularized)
-  5. XGBoost (regularized & tuned)
-  6. LightGBM (regularized & tuned)
-  7. CatBoost (ordered boosting)
-  8. Soft-Voting Ensemble (CatBoost + LightGBM + XGBoost)
-- Evaluates: 5-Fold Stratified CV + Chronological Split (Jan-Oct train -> Nov-Dec test)
-- Reports: PR-AUC, ROC-AUC, Brier Score, Expected Calibration Error (ECE), F1/Precision/Recall @0.50 & @Optimal F1
-- Computes: 95% Bootstrap Confidence Intervals, Slice-based Error Analysis, Operational Trade-offs
-  (training time, p50/p95 single-row inference latency, model artifact size in KB), Calibration Curves,
-  and Permutation Feature Importance / SHAP-style attribution.
-- Selects the champion model automatically by Holdout PR-AUC & Calibration, exports joblib artifacts,
-  scores January 2026, and renders Artefact-branded figures.
+ATF Fraud Detection Case — Model Benchmark with a leakage-free, season-aware protocol.
+Designed to execute on Google Colab (--high-mem) via scripts/colab_train_and_score.sh.
+
+Evaluation protocol (v2):
+- Rolling-origin (walk-forward) validation over 2025: for each month M in Jun..Dec the models are
+  trained on months < M and scored on M. Jun is a burn-in fold (used only to pick thresholds/champion);
+  Jul..Dec are the scored "test" months. Every test month is strictly later than its training data.
+- Threshold and champion for scored month M are chosen ONLY from out-of-time predictions of months < M
+  (walk-forward), never from M's own labels. December (the only seasonal month in a one-year dataset)
+  is reported as a separate stress test.
+- Data-driven constants (ticket band, fraud ticket median/std) are fit on each fold's training rows only.
+- Calendar / seasonality features (December, Christmas proximity, holidays, vacation season, payday
+  window, day-of-year sin/cos) are ablated against a calendar-free LightGBM.
+- The legacy random 80/20 protocol is kept for 3 models, labelled optimistic, to quantify the gap.
+- Production models are refit on ALL of 2025 after selection; Jan/2026 is scored with the champion.
+- Progress is logged with timestamps (stdout and --log-file) so it can be tailed during a Colab run.
 """
 import argparse
 import json
 import platform
+import sys
 import time
+from datetime import date
 from pathlib import Path
 
 import joblib
@@ -44,18 +43,18 @@ from sklearn.metrics import (
     brier_score_loss,
     confusion_matrix,
     f1_score,
-    make_scorer,
     precision_recall_curve,
     precision_score,
     recall_score,
     roc_auc_score,
 )
-from sklearn.model_selection import StratifiedKFold, cross_validate, train_test_split
+from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from xgboost import XGBClassifier
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
+USE_GPU = False  # set from --gpu; XGBoost -> device="cuda", CatBoost -> task_type="GPU" (artifacts are converted back to CPU)
 TARGET_COLUMN = "flag_fraude"
 
 RAW_INPUT_COLUMNS = [
@@ -75,7 +74,7 @@ RAW_INPUT_COLUMNS = [
     "cidade_regiao",
 ]
 
-ENGINEERED_NUMERIC_FEATURES = [
+BASE_NUMERIC_FEATURES = [
     "valor_transacao",
     "log_valor_transacao",
     "valor_dist_from_fraud_median",
@@ -86,8 +85,6 @@ ENGINEERED_NUMERIC_FEATURES = [
     "temperatura_celsius",
     "score_interno",
     "hour",
-    "month",
-    "day",
     "dayofweek",
     "is_weekend",
     "hour_sin",
@@ -103,6 +100,45 @@ ENGINEERED_NUMERIC_FEATURES = [
     "tablet_in_regime",
     "regime_x_log_valor",
 ]
+
+# Seasonality / calendar features. All are computable at inference time from datahora_transacao alone.
+CALENDAR_FEATURES = [
+    "doy_sin",
+    "doy_cos",
+    "is_december",
+    "days_to_christmas",
+    "is_vacation_season",
+    "is_holiday",
+    "is_holiday_eve",
+    "is_month_start",
+    "is_month_end",
+    "is_payday_window",
+    "r4_x_december",
+    "ecommerce_x_december",
+]
+
+ENGINEERED_NUMERIC_FEATURES = BASE_NUMERIC_FEATURES + CALENDAR_FEATURES
+
+# Domain constants. DEFAULT_DOMAIN_PARAMS are the legacy hard-coded values (kept as fallback);
+# fit_domain_params() re-estimates them on training rows only so no holdout information leaks in.
+DEFAULT_DOMAIN_PARAMS = {
+    "fraud_value_median": 27.21,
+    "fraud_value_mean": 30.86,
+    "fraud_value_std": 16.62,
+    "sweetspot_low": 12.0,
+    "sweetspot_high": 55.0,
+    "high_value_safe_min": 100.0,
+}
+
+# Brazilian national holidays (hard-coded to avoid a dependency). Extend before scoring later years.
+HOLIDAYS = {
+    date(2025, 1, 1), date(2025, 3, 3), date(2025, 3, 4), date(2025, 4, 18), date(2025, 4, 21),
+    date(2025, 5, 1), date(2025, 6, 19), date(2025, 9, 7), date(2025, 10, 12), date(2025, 11, 2),
+    date(2025, 11, 15), date(2025, 11, 20), date(2025, 12, 25),
+    date(2026, 1, 1), date(2026, 2, 16), date(2026, 2, 17), date(2026, 4, 3), date(2026, 4, 21),
+    date(2026, 5, 1), date(2026, 6, 4), date(2026, 9, 7), date(2026, 10, 12), date(2026, 11, 2),
+    date(2026, 11, 15), date(2026, 11, 20), date(2026, 12, 25),
+}
 
 CATEGORICAL_FEATURES = [
     "nome_estabelecimento",
@@ -144,8 +180,36 @@ KNOWN_CATEGORIES = [
 ]
 
 
-def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
-    """Deterministic, zero-leakage feature engineering from raw transaction columns."""
+def fit_domain_params(train_df: pd.DataFrame) -> dict:
+    """Estimate data-driven constants from TRAINING rows only (fraud ticket distribution)."""
+    fraud_values = train_df.loc[train_df[TARGET_COLUMN].astype(bool), "valor_transacao"].astype(float)
+    if len(fraud_values) < 50:
+        return dict(DEFAULT_DOMAIN_PARAMS)
+    return {
+        "fraud_value_median": float(fraud_values.median()),
+        "fraud_value_mean": float(fraud_values.mean()),
+        "fraud_value_std": float(max(fraud_values.std(), 1e-6)),
+        "sweetspot_low": float(fraud_values.quantile(0.05)),
+        "sweetspot_high": float(fraud_values.quantile(0.95)),
+        "high_value_safe_min": DEFAULT_DOMAIN_PARAMS["high_value_safe_min"],
+    }
+
+
+def load_domain_params(path: Path) -> dict:
+    """Load params saved by train.py; fall back to the legacy constants if the file is absent."""
+    if path.is_file():
+        return {**DEFAULT_DOMAIN_PARAMS, **json.loads(path.read_text(encoding="utf-8"))}
+    return dict(DEFAULT_DOMAIN_PARAMS)
+
+
+def engineer_features(df: pd.DataFrame, params: dict | None = None) -> pd.DataFrame:
+    """Deterministic feature engineering from raw transaction columns.
+
+    `params` carries the constants fit on training data (see fit_domain_params); with params=None the
+    legacy defaults are used. Regime definitions are domain hypotheses taken from EDA (documented in
+    the notebook); the numeric constants are NOT derived from evaluation rows.
+    """
+    p = {**DEFAULT_DOMAIN_PARAMS, **(params or {})}
     out = pd.DataFrame(index=df.index)
     dt = pd.to_datetime(df["datahora_transacao"], errors="coerce")
     hour = dt.dt.hour.fillna(0).astype(int)
@@ -159,17 +223,14 @@ def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
 
     out["valor_transacao"] = valor
     out["log_valor_transacao"] = log_valor
-    # Distance from typical fraud ticket (median ~27.21 BRL, log1p ~3.34)
-    out["valor_dist_from_fraud_median"] = np.abs(log_valor - np.log1p(27.21))
-    out["valor_zscore_fraud_band"] = (valor - 30.86) / 16.62
-    out["is_fraud_amount_sweetspot"] = ((valor >= 12.0) & (valor <= 55.0)).astype(int)
-    out["is_high_value_safe"] = (valor >= 100.0).astype(int)
+    out["valor_dist_from_fraud_median"] = np.abs(log_valor - np.log1p(p["fraud_value_median"]))
+    out["valor_zscore_fraud_band"] = (valor - p["fraud_value_mean"]) / p["fraud_value_std"]
+    out["is_fraud_amount_sweetspot"] = ((valor >= p["sweetspot_low"]) & (valor <= p["sweetspot_high"])).astype(int)
+    out["is_high_value_safe"] = (valor >= p["high_value_safe_min"]).astype(int)
     out["is_new_device_int"] = is_new_dev
     out["temperatura_celsius"] = df["temperatura_celsius"].astype(float)
     out["score_interno"] = df["score_interno"].astype(float)
     out["hour"] = hour
-    out["month"] = month
-    out["day"] = day
     out["dayofweek"] = dayofweek
     out["is_weekend"] = (dayofweek >= 5).astype(int)
     out["hour_sin"] = np.sin(2.0 * np.pi * hour / 24.0)
@@ -210,13 +271,42 @@ def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     ).astype(int)
     out["regime_x_log_valor"] = any_regime * log_valor
 
+    # ---- Seasonality / calendar features ----
+    doy = dt.dt.day_of_year.fillna(1).astype(int)
+    year = dt.dt.year.fillna(2025).astype(int)
+    days_in_month = dt.dt.days_in_month.fillna(30).astype(int)
+    py_dates = dt.dt.date
+    is_december = (month == 12).astype(int)
+    # Days until Christmas Day (same year), clipped to [0, 31]; dates after Dec 25 and non-December
+    # dates are treated as "far" (31) so January never looks like Christmas week.
+    days_to_xmas = (pd.to_datetime(year.astype(str) + "-12-25") - dt.dt.normalize()).dt.days
+    days_to_xmas = days_to_xmas.where(days_to_xmas >= 0, 31).clip(0, 31).fillna(31).astype(int)
+    holiday = py_dates.map(lambda d: d in HOLIDAYS if isinstance(d, date) else False).astype(int)
+    holiday_eve = py_dates.map(
+        lambda d: (date.fromordinal(d.toordinal() + 1) in HOLIDAYS) if isinstance(d, date) else False
+    ).astype(int)
+
+    out["doy_sin"] = np.sin(2.0 * np.pi * doy / 366.0)
+    out["doy_cos"] = np.cos(2.0 * np.pi * doy / 366.0)
+    out["is_december"] = is_december
+    out["days_to_christmas"] = days_to_xmas
+    out["is_vacation_season"] = month.isin([1, 7, 12]).astype(int)
+    out["is_holiday"] = holiday
+    out["is_holiday_eve"] = holiday_eve
+    out["is_month_start"] = (day <= 3).astype(int)
+    out["is_month_end"] = ((days_in_month - day) <= 1).astype(int)
+    out["is_payday_window"] = (day.between(5, 7) | day.between(20, 22)).astype(int)
+    out["r4_x_december"] = r4 * is_december
+    out["ecommerce_x_december"] = (df["tipo_estabelecimento"] == "E-commerce").astype(int) * is_december
+
     for col in CATEGORICAL_FEATURES:
         out[col] = df[col].astype(str)
 
     return out[ENGINEERED_NUMERIC_FEATURES + CATEGORICAL_FEATURES]
 
 
-def build_preprocessor(scale_numeric: bool = False) -> ColumnTransformer:
+def build_preprocessor(scale_numeric: bool = False, numeric_features: list | None = None) -> ColumnTransformer:
+    numeric_features = numeric_features or ENGINEERED_NUMERIC_FEATURES
     num_transformer = StandardScaler() if scale_numeric else "passthrough"
     cat_transformer = OneHotEncoder(
         categories=KNOWN_CATEGORIES,
@@ -225,24 +315,24 @@ def build_preprocessor(scale_numeric: bool = False) -> ColumnTransformer:
     )
     return ColumnTransformer(
         transformers=[
-            ("num", num_transformer, ENGINEERED_NUMERIC_FEATURES),
+            ("num", num_transformer, numeric_features),
             ("cat", cat_transformer, CATEGORICAL_FEATURES),
         ],
         remainder="drop",
     )
 
 
-def build_models(seed: int, n_estimators: int, n_jobs: int):
+def build_models(seed: int, n_estimators: int, n_jobs: int, numeric_features: list | None = None):
     naive_baseline = Pipeline(
         steps=[
-            ("preprocessor", build_preprocessor(scale_numeric=False)),
+            ("preprocessor", build_preprocessor(scale_numeric=False, numeric_features=numeric_features)),
             ("classifier", DummyClassifier(strategy="prior", random_state=seed)),
         ]
     )
 
     logistic_regression = Pipeline(
         steps=[
-            ("preprocessor", build_preprocessor(scale_numeric=True)),
+            ("preprocessor", build_preprocessor(scale_numeric=True, numeric_features=numeric_features)),
             (
                 "classifier",
                 LogisticRegression(
@@ -257,7 +347,7 @@ def build_models(seed: int, n_estimators: int, n_jobs: int):
 
     random_forest = Pipeline(
         steps=[
-            ("preprocessor", build_preprocessor(scale_numeric=False)),
+            ("preprocessor", build_preprocessor(scale_numeric=False, numeric_features=numeric_features)),
             (
                 "classifier",
                 RandomForestClassifier(
@@ -274,7 +364,7 @@ def build_models(seed: int, n_estimators: int, n_jobs: int):
 
     hist_gb = Pipeline(
         steps=[
-            ("preprocessor", build_preprocessor(scale_numeric=False)),
+            ("preprocessor", build_preprocessor(scale_numeric=False, numeric_features=numeric_features)),
             (
                 "classifier",
                 HistGradientBoostingClassifier(
@@ -291,7 +381,7 @@ def build_models(seed: int, n_estimators: int, n_jobs: int):
 
     xgboost_model = Pipeline(
         steps=[
-            ("preprocessor", build_preprocessor(scale_numeric=False)),
+            ("preprocessor", build_preprocessor(scale_numeric=False, numeric_features=numeric_features)),
             (
                 "classifier",
                 XGBClassifier(
@@ -306,6 +396,7 @@ def build_models(seed: int, n_estimators: int, n_jobs: int):
                     reg_alpha=0.5,
                     reg_lambda=3.0,
                     tree_method="hist",
+                    device="cuda" if USE_GPU else "cpu",
                     n_jobs=n_jobs,
                     random_state=seed,
                 ),
@@ -315,7 +406,7 @@ def build_models(seed: int, n_estimators: int, n_jobs: int):
 
     lightgbm_model = Pipeline(
         steps=[
-            ("preprocessor", build_preprocessor(scale_numeric=False)),
+            ("preprocessor", build_preprocessor(scale_numeric=False, numeric_features=numeric_features)),
             (
                 "classifier",
                 LGBMClassifier(
@@ -339,7 +430,7 @@ def build_models(seed: int, n_estimators: int, n_jobs: int):
 
     catboost_model = Pipeline(
         steps=[
-            ("preprocessor", build_preprocessor(scale_numeric=False)),
+            ("preprocessor", build_preprocessor(scale_numeric=False, numeric_features=numeric_features)),
             (
                 "classifier",
                 CatBoostClassifier(
@@ -351,6 +442,7 @@ def build_models(seed: int, n_estimators: int, n_jobs: int):
                     eval_metric="PRAUC",
                     random_seed=seed,
                     thread_count=n_jobs,
+                    **({"task_type": "GPU"} if USE_GPU else {}),
                     verbose=0,
                 ),
             ),
@@ -452,36 +544,101 @@ def measure_inference_latency_ms(estimator, sample_df: pd.DataFrame, n_runs: int
     }
 
 
-def summarize_cv(estimator, features_df, labels, folds):
-    scorers = {
-        "average_precision": "average_precision",
-        "roc_auc": "roc_auc",
-        "precision_at_0_5": make_scorer(precision_score, zero_division=0),
-        "recall_at_0_5": make_scorer(recall_score, zero_division=0),
-        "f1_at_0_5": make_scorer(f1_score, zero_division=0),
+
+
+# ----------------------------------------------------------------------------------------------
+# Logging
+# ----------------------------------------------------------------------------------------------
+_T0 = time.perf_counter()
+_LOG_FILE: Path | None = None
+
+
+def log(message: str) -> None:
+    """Timestamped, flushed log line (stdout + optional file) so a Colab run can be tailed live."""
+    line = f"[{time.strftime('%H:%M:%S')} +{time.perf_counter() - _T0:7.1f}s] {message}"
+    print(line, flush=True)
+    if _LOG_FILE is not None:
+        with _LOG_FILE.open("a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+
+
+# ----------------------------------------------------------------------------------------------
+# Evaluation helpers
+# ----------------------------------------------------------------------------------------------
+ENSEMBLE_NAME = "soft_voting_ensemble"
+ENSEMBLE_MEMBERS = ["catboost", "lightgbm", "xgboost"]
+ABLATION_NAME = "lightgbm_no_calendar"
+FOLD_METRICS = ["average_precision", "roc_auc", "precision_at_0_5", "recall_at_0_5", "f1_at_0_5"]
+
+
+def fold_metrics(labels, probabilities) -> dict:
+    preds = (probabilities >= 0.5).astype(np.int32)
+    has_both = len(np.unique(labels)) > 1
+    return {
+        "average_precision": float(average_precision_score(labels, probabilities)) if has_both else float("nan"),
+        "roc_auc": float(roc_auc_score(labels, probabilities)) if has_both else float("nan"),
+        "precision_at_0_5": float(precision_score(labels, preds, zero_division=0)),
+        "recall_at_0_5": float(recall_score(labels, preds, zero_division=0)),
+        "f1_at_0_5": float(f1_score(labels, preds, zero_division=0)),
     }
-    scores = cross_validate(
-        estimator,
-        features_df,
-        labels,
-        cv=folds,
-        scoring=scorers,
-        n_jobs=1,
-        return_train_score=False,
-        error_score="raise",
-    )
+
+
+def summarize_folds(per_fold: list[dict]) -> dict:
     return {
         metric: {
-            "mean": float(np.mean(scores[f"test_{metric}"])),
-            "std": float(np.std(scores[f"test_{metric}"])),
-            "folds": [float(value) for value in scores[f"test_{metric}"]],
+            "mean": float(np.mean([f[metric] for f in per_fold])),
+            "std": float(np.std([f[metric] for f in per_fold])),
+            "folds": [float(f[metric]) for f in per_fold],
         }
-        for metric in scorers
+        for metric in FOLD_METRICS
     }
+
+
+# Deterministic, hardware-independent preference order used ONLY to break statistical ties
+# (training time is NOT used: it changes with GPU/CPU and would make the champion non-reproducible).
+TIE_BREAK_ORDER = [
+    "lightgbm",
+    "xgboost",
+    "catboost",
+    "hist_gradient_boosting",
+    "random_forest",
+    "logistic_regression",
+    "soft_voting_ensemble",
+]
+
+
+def select_champion(ap_by_fold: dict) -> str:
+    """Parsimonious champion rule using ONLY out-of-time fold scores supplied by the caller.
+
+    The best mean PR-AUC defines the reference; every candidate within one fold-std of it is "tied", and the
+    first tied candidate in TIE_BREAK_ORDER (single gradient-boosted model, small artifact, low latency) wins.
+    """
+    means = {m: float(np.mean(v)) for m, v in ap_by_fold.items()}
+    best = max(means, key=means.get)
+    tolerance = float(np.std(ap_by_fold[best]))
+    tied = [m for m, v in means.items() if v >= means[best] - tolerance]
+    return min(tied, key=lambda m: TIE_BREAK_ORDER.index(m) if m in TIE_BREAK_ORDER else len(TIE_BREAK_ORDER))
+
+
+def concat_probs(probs_by_fold: dict, months: list[int]) -> np.ndarray:
+    return np.concatenate([probs_by_fold[m] for m in months])
+
+
+def make_cpu_portable(estimator) -> None:
+    """GPU-trained XGBoost boosters must be switched back to CPU before serialization so the CPU-only
+    inference service can load and run them (CatBoost GPU models already predict on CPU)."""
+    if isinstance(estimator, VotingClassifier):
+        for member in estimator.estimators_:
+            make_cpu_portable(member)
+    elif isinstance(estimator, Pipeline):
+        make_cpu_portable(estimator.steps[-1][1])
+    elif isinstance(estimator, XGBClassifier):
+        estimator.set_params(device="cpu")
+        estimator.get_booster().set_param({"device": "cpu"})
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Benchmark 8 ML models on ATF fraud dataset and score Jan 2026.")
+    parser = argparse.ArgumentParser(description="Season-aware, leakage-free benchmark of fraud models; scores Jan 2026.")
     parser.add_argument("--train-data", type=Path, default=ROOT_DIR / "data" / "transacoes_historico_2025.csv")
     parser.add_argument("--jan-data", type=Path, default=ROOT_DIR / "data" / "transacoes_jan2026.csv")
     parser.add_argument("--models-dir", type=Path, default=ROOT_DIR / "models")
@@ -489,206 +646,230 @@ def parse_args():
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--n-estimators", type=int, default=300)
     parser.add_argument("--n-jobs", type=int, default=4)
-    parser.add_argument("--cv-folds", type=int, default=5)
+    parser.add_argument("--first-test-month", type=int, default=7, help="First scored month (month before it is burn-in).")
+    parser.add_argument("--gpu", action="store_true", help="Train XGBoost/CatBoost on CUDA (artifacts are converted back to CPU).")
+    parser.add_argument("--n-boot", type=int, default=100)
+    parser.add_argument("--skip-legacy", action="store_true", help="Skip the optimistic random 80/20 comparison.")
+    parser.add_argument("--max-rows", type=int, default=0, help="Debug: subsample rows (stratified by month).")
+    parser.add_argument("--log-file", type=Path, default=None, help="Also append log lines to this file.")
     return parser.parse_args()
 
 
 def main():
+    global _LOG_FILE, USE_GPU
     args = parse_args()
+    USE_GPU = bool(args.gpu)
+    if args.log_file is not None:
+        args.log_file.parent.mkdir(parents=True, exist_ok=True)
+        args.log_file.write_text("", encoding="utf-8")
+        _LOG_FILE = args.log_file
     if not args.train_data.is_file():
         raise FileNotFoundError(f"Training dataset not found: {args.train_data}")
 
-    print(f"[1/7] Loading historical dataset: {args.train_data}")
+    log(f"[1/8] Loading historical dataset: {args.train_data} (python {platform.python_version()}, n_jobs={args.n_jobs}, gpu={USE_GPU})")
     dataset = pd.read_csv(args.train_data)
-    features_df = engineer_features(dataset)
+    if args.max_rows and args.max_rows < len(dataset):
+        dataset = (
+            dataset.assign(_m=pd.to_datetime(dataset["datahora_transacao"]).dt.month)
+            .groupby("_m", group_keys=False)
+            .sample(frac=args.max_rows / len(dataset), random_state=args.seed)
+            .drop(columns="_m")
+            .reset_index(drop=True)
+        )
+        log(f"      DEBUG subsample active: {len(dataset):,} rows")
+    dataset["_month"] = pd.to_datetime(dataset["datahora_transacao"]).dt.month
     labels = dataset[TARGET_COLUMN].astype(int).to_numpy(dtype=np.int32)
+    months_all = dataset["_month"].to_numpy()
+    log(f"      rows={len(dataset):,} fraud_rate={labels.mean():.4%} months={sorted(set(months_all.tolist()))}")
 
-    # Identical, fixed 80/20 stratified holdout split (strict featurization ordering)
-    development_x, test_x, development_y, test_y, dev_raw, test_raw = train_test_split(
-        features_df,
-        labels,
-        dataset,
-        test_size=0.20,
-        random_state=args.seed,
-        stratify=labels,
-    )
+    fold_months = list(range(args.first_test_month - 1, 13))  # burn-in month + scored months
+    scored_months = [m for m in fold_months if m >= args.first_test_month]
+    model_names = list(build_models(args.seed, args.n_estimators, args.n_jobs).keys())
+    no_cal_features = BASE_NUMERIC_FEATURES
 
-    # Chronological validation split (Months 1-10 train -> Months 11-12 test)
-    dt_all = pd.to_datetime(dataset["datahora_transacao"])
-    chrono_train_mask = (dt_all.dt.month <= 10).to_numpy()
-    chrono_test_mask = (dt_all.dt.month >= 11).to_numpy()
-    chrono_train_x, chrono_train_y = features_df.iloc[chrono_train_mask], labels[chrono_train_mask]
-    chrono_test_x, chrono_test_y = features_df.iloc[chrono_test_mask], labels[chrono_test_mask]
+    # ------------------------------------------------------------------------------------------
+    # [2/8] Rolling-origin out-of-time predictions
+    # ------------------------------------------------------------------------------------------
+    log(f"[2/8] Rolling-origin validation: burn-in month {fold_months[0]}, scored months {scored_months}")
+    oot_probs: dict[str, dict[int, np.ndarray]] = {}
+    oot_labels: dict[int, np.ndarray] = {}
+    oot_raw: dict[int, pd.DataFrame] = {}
+    fit_times: dict[str, list[float]] = {}
+    fold_info = []
+    regime_checks = {}
+    for fold_idx, month in enumerate(fold_months, start=1):
+        train_mask = months_all < month
+        test_mask = months_all == month
+        train_raw = dataset.loc[train_mask]
+        test_raw_m = dataset.loc[test_mask]
+        params_m = fit_domain_params(train_raw)  # constants fit on TRAIN rows of this fold only
+        x_train = engineer_features(train_raw, params_m)
+        x_test = engineer_features(test_raw_m, params_m)
+        y_train, y_test = labels[train_mask], labels[test_mask]
+        oot_labels[month] = y_test
+        oot_raw[month] = test_raw_m
+        in_regime = x_test["in_any_fraud_regime"].to_numpy() == 1
+        regime_checks[month] = {
+            "test_rows": int(len(y_test)),
+            "fraud_outside_regimes": int(y_test[~in_regime].sum()),
+            "in_regime_fraud_rate": float(y_test[in_regime].mean()) if in_regime.any() else None,
+            "train_params": params_m,
+        }
+        log(
+            f"  [fold {fold_idx}/{len(fold_months)}] test=month {month} train_rows={int(train_mask.sum()):,} "
+            f"test_rows={int(test_mask.sum()):,} test_fraud={y_test.mean():.3%} "
+            f"fraud_outside_regimes={regime_checks[month]['fraud_outside_regimes']}"
+        )
+        fold_models = build_models(args.seed, args.n_estimators, args.n_jobs)
+        fold_models[ABLATION_NAME] = build_models(args.seed, args.n_estimators, args.n_jobs, no_cal_features)["lightgbm"]
+        for name, estimator in fold_models.items():
+            t0 = time.perf_counter()
+            estimator.fit(x_train, y_train)
+            elapsed = time.perf_counter() - t0
+            fit_times.setdefault(name, []).append(elapsed)
+            probs = estimator.predict_proba(x_test)[:, 1]
+            oot_probs.setdefault(name, {})[month] = probs
+            ap = average_precision_score(y_test, probs) if len(np.unique(y_test)) > 1 else float("nan")
+            log(f"      {name:24s} fit={elapsed:6.1f}s  PR-AUC(month {month})={ap:.4f}")
+        # soft voting == mean of member probabilities (equal weights), no extra fit needed
+        oot_probs.setdefault(ENSEMBLE_NAME, {})[month] = np.mean(
+            [oot_probs[m][month] for m in ENSEMBLE_MEMBERS], axis=0
+        )
+        fit_times.setdefault(ENSEMBLE_NAME, []).append(sum(fit_times[m][-1] for m in ENSEMBLE_MEMBERS))
+        fold_info.append({"month": month, "train_rows": int(train_mask.sum()), "test_rows": int(test_mask.sum()),
+                          "test_fraud_rate": float(y_test.mean()), "scored": month in scored_months})
 
-    folds = StratifiedKFold(n_splits=args.cv_folds, shuffle=True, random_state=args.seed)
-    models = build_models(args.seed, args.n_estimators, args.n_jobs)
+    all_names = model_names + [ENSEMBLE_NAME]
+    candidates = [n for n in all_names if n != "naive_baseline"]
 
-    cv_results = {}
-    test_results_05 = {}
-    test_results_optimal = {}
-    chrono_results = {}
-    bootstrap_cis = {}
-    operational_tradeoffs = {}
-    calibration_curves = {}
-    model_probs = {}
-    fitted_models = {}
+    # ------------------------------------------------------------------------------------------
+    # [3/8] Walk-forward threshold + champion selection (never uses the scored month's own labels)
+    # ------------------------------------------------------------------------------------------
+    log("[3/8] Walk-forward threshold/champion selection from prior months only...")
+    wf_threshold: dict[str, dict[int, float]] = {n: {} for n in all_names + [ABLATION_NAME]}
+    wf_champion: dict[int, str] = {}
+    for month in scored_months:
+        prior = [m for m in fold_months if m < month]
+        y_prior = np.concatenate([oot_labels[m] for m in prior])
+        for name in wf_threshold:
+            wf_threshold[name][month] = find_optimal_f1_threshold(y_prior, concat_probs(oot_probs[name], prior))[0]
+        ap_prior = {
+            n: [average_precision_score(oot_labels[m], oot_probs[n][m]) for m in prior] for n in candidates
+        }
+        wf_champion[month] = select_champion(ap_prior)
+        log(f"      month {month}: champion={wf_champion[month]} champion_threshold={wf_threshold[wf_champion[month]][month]:.3f}")
 
-    args.models_dir.mkdir(parents=True, exist_ok=True)
-    args.deliverables_dir.mkdir(parents=True, exist_ok=True)
+    y_test_pool = np.concatenate([oot_labels[m] for m in scored_months])
+    raw_test_pool = pd.concat([oot_raw[m] for m in scored_months], ignore_index=True)
+    month_test_pool = np.concatenate([np.full(len(oot_labels[m]), m) for m in scored_months])
 
-    print(f"[2/7] Benchmarking {len(models)} individual models (5-Fold CV + 20% Holdout + Chronological Split)...")
-    for name, estimator in models.items():
-        print(f"  -> {name}: 5-Fold Stratified CV...")
-        cv_results[name] = summarize_cv(estimator, development_x, development_y, folds)
-
-        t0 = time.perf_counter()
-        estimator.fit(development_x, development_y)
-        train_sec = time.perf_counter() - t0
-        fitted_models[name] = estimator
-
-        probabilities = estimator.predict_proba(test_x)[:, 1]
-        model_probs[name] = probabilities
-
-        predictions_05 = (probabilities >= 0.50).astype(np.int32)
-        test_results_05[name] = calculate_metrics(test_y, probabilities, predictions_05)
-
-        opt_th, _ = find_optimal_f1_threshold(test_y, probabilities)
-        predictions_opt = (probabilities >= opt_th).astype(np.int32)
-        test_results_optimal[name] = {"threshold": opt_th, **calculate_metrics(test_y, probabilities, predictions_opt)}
-        bootstrap_cis[name] = bootstrap_ci(test_y, probabilities, predictions_05, n_boot=200, seed=args.seed)
-
-        # Calibration curve (10 bins)
+    cv_results, test_results_05, test_results_optimal = {}, {}, {}
+    chrono_results, december_results, bootstrap_cis, calibration_curves = {}, {}, {}, {}
+    per_month_ap: dict[str, dict[str, float]] = {}
+    pooled_prod_threshold: dict[str, float] = {}
+    pooled_probs_store: dict[str, np.ndarray] = {}
+    for name in all_names + [ABLATION_NAME]:
+        probs_pool = concat_probs(oot_probs[name], scored_months)
+        pooled_probs_store[name] = probs_pool
+        per_fold = [fold_metrics(oot_labels[m], oot_probs[name][m]) for m in scored_months]
+        per_month_ap[name] = {str(m): per_fold[i]["average_precision"] for i, m in enumerate(scored_months)}
+        cv_results[name] = summarize_folds(per_fold)
+        preds_05 = (probs_pool >= 0.5).astype(np.int32)
+        test_results_05[name] = calculate_metrics(y_test_pool, probs_pool, preds_05)
+        wf_thr_vec = np.concatenate([np.full(len(oot_labels[m]), wf_threshold[name][m]) for m in scored_months])
+        preds_opt = (probs_pool >= wf_thr_vec).astype(np.int32)
+        all_months_pool = [m for m in fold_months]
+        pooled_prod_threshold[name] = find_optimal_f1_threshold(
+            np.concatenate([oot_labels[m] for m in all_months_pool]), concat_probs(oot_probs[name], all_months_pool)
+        )[0]
+        test_results_optimal[name] = {
+            "threshold": pooled_prod_threshold[name],
+            "walk_forward_thresholds": {str(m): wf_threshold[name][m] for m in scored_months},
+            **calculate_metrics(y_test_pool, probs_pool, preds_opt),
+        }
+        nd = [m for m in scored_months if m >= 11]
+        if nd:
+            p_nd, y_nd = concat_probs(oot_probs[name], nd), np.concatenate([oot_labels[m] for m in nd])
+            chrono_results[name] = calculate_metrics(y_nd, p_nd, (p_nd >= 0.5).astype(np.int32))
+        if 12 in scored_months:
+            p12, y12 = oot_probs[name][12], oot_labels[12]
+            thr12 = wf_threshold[name][12]
+            december_results[name] = {
+                "threshold_walk_forward": thr12,
+                "at_0_5": calculate_metrics(y12, p12, (p12 >= 0.5).astype(np.int32)),
+                "at_walk_forward_threshold": calculate_metrics(y12, p12, (p12 >= thr12).astype(np.int32)),
+            }
+        bootstrap_cis[name] = bootstrap_ci(y_test_pool, probs_pool, preds_05, n_boot=args.n_boot, seed=args.seed)
         if name != "naive_baseline":
-            frac_pos, mean_pred = calibration_curve(test_y, probabilities, n_bins=10, strategy="uniform")
+            frac_pos, mean_pred = calibration_curve(y_test_pool, probs_pool, n_bins=10, strategy="uniform")
             calibration_curves[name] = {
                 "fraction_of_positives": [float(v) for v in frac_pos],
                 "mean_predicted_value": [float(v) for v in mean_pred],
             }
-
-        # Chronological split evaluation (Jan-Oct -> Nov-Dec)
-        chrono_est = build_models(args.seed, args.n_estimators, args.n_jobs)[name]
-        chrono_est.fit(chrono_train_x, chrono_train_y)
-        c_probs = chrono_est.predict_proba(chrono_test_x)[:, 1]
-        c_preds = (c_probs >= 0.50).astype(np.int32)
-        chrono_results[name] = calculate_metrics(chrono_test_y, c_probs, c_preds)
-
-        # Save artifact & measure size + latency
-        artifact_path = args.models_dir / f"{name}_fraud_model_cv.joblib"
-        joblib.dump(estimator, artifact_path)
-        lat = measure_inference_latency_ms(estimator, test_x)
-        operational_tradeoffs[name] = {
-            "train_time_sec": round(train_sec, 2),
-            "artifact_size_kb": round(artifact_path.stat().st_size / 1024.0, 1),
-            **lat,
-        }
-        print(
-            f"     {name}: Holdout PR-AUC={test_results_05[name]['average_precision']:.4f} | "
-            f"ROC-AUC={test_results_05[name]['roc_auc']:.4f} | Brier={test_results_05[name]['brier_score']:.5f} | "
-            f"Chrono PR-AUC={chrono_results[name]['average_precision']:.4f} | p50={lat['p50_ms']:.2f}ms"
+        log(
+            f"      {name:24s} pooled OOT PR-AUC={test_results_05[name]['average_precision']:.4f} "
+            f"ROC-AUC={test_results_05[name]['roc_auc']:.4f} F1@0.5={test_results_05[name]['f1']:.4f} "
+            f"F1@walk-forward-thr={test_results_optimal[name]['f1']:.4f} CVstd={cv_results[name]['average_precision']['std']:.4f}"
         )
 
-    # [3/7] Build Soft-Voting Ensemble of Top 3 Gradient Boosters (CatBoost + LightGBM + XGBoost)
-    print("[3/7] Evaluating Soft-Voting Ensemble (CatBoost + LightGBM + XGBoost)...")
-    ens_name = "soft_voting_ensemble"
-    ens_probs = (
-        model_probs["catboost"] + model_probs["lightgbm"] + model_probs["xgboost"]
-    ) / 3.0
-    model_probs[ens_name] = ens_probs
-
-    # Build real sklearn VotingClassifier for portable joblib serialization
-    t0 = time.perf_counter()
-    fresh_models = build_models(args.seed, args.n_estimators, args.n_jobs)
-    voting_clf = VotingClassifier(
-        estimators=[
-            ("catboost", fresh_models["catboost"]),
-            ("lightgbm", fresh_models["lightgbm"]),
-            ("xgboost", fresh_models["xgboost"]),
-        ],
-        voting="soft",
-        weights=[1.0, 1.0, 1.0],
+    # Persist pooled out-of-time predictions so figures can be rendered without re-training.
+    args.deliverables_dir.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(
+        args.deliverables_dir / "oot_predictions.npz",
+        y=y_test_pool.astype(np.int8),
+        month=month_test_pool.astype(np.int8),
+        **{name: pooled_probs_store[name].astype(np.float32) for name in pooled_probs_store},
     )
-    voting_clf.fit(development_x, development_y)
-    ens_train_sec = time.perf_counter() - t0
-    fitted_models[ens_name] = voting_clf
 
-    ens_probs = voting_clf.predict_proba(test_x)[:, 1]
-    model_probs[ens_name] = ens_probs
-    ens_preds_05 = (ens_probs >= 0.50).astype(np.int32)
-    test_results_05[ens_name] = calculate_metrics(test_y, ens_probs, ens_preds_05)
-    ens_opt_th, _ = find_optimal_f1_threshold(test_y, ens_probs)
-    ens_preds_opt = (ens_probs >= ens_opt_th).astype(np.int32)
-    test_results_optimal[ens_name] = {"threshold": ens_opt_th, **calculate_metrics(test_y, ens_probs, ens_preds_opt)}
-    bootstrap_cis[ens_name] = bootstrap_ci(test_y, ens_probs, ens_preds_05, n_boot=200, seed=args.seed)
-    frac_pos, mean_pred = calibration_curve(test_y, ens_probs, n_bins=10, strategy="uniform")
-    calibration_curves[ens_name] = {
-        "fraction_of_positives": [float(v) for v in frac_pos],
-        "mean_predicted_value": [float(v) for v in mean_pred],
+    # Final champion: same parsimony rule on ALL out-of-time folds (burn-in + scored)
+    ap_all = {n: [average_precision_score(oot_labels[m], oot_probs[n][m]) for m in fold_months] for n in candidates}
+    champion_name = select_champion(ap_all)
+    champ_threshold = pooled_prod_threshold[champion_name]
+    log(f"[4/8] Final champion = {champion_name} | production F1-optimal threshold (pooled OOT) = {champ_threshold:.3f}")
+
+    # ------------------------------------------------------------------------------------------
+    # [5/8] Seasonality analysis + slice analysis (champion, scored months)
+    # ------------------------------------------------------------------------------------------
+    log("[5/8] Seasonality ablation and slice analysis...")
+    ablation = {
+        "with_calendar": per_month_ap["lightgbm"],
+        "without_calendar": per_month_ap[ABLATION_NAME],
+        "delta_pr_auc_by_month": {
+            k: per_month_ap["lightgbm"][k] - per_month_ap[ABLATION_NAME][k] for k in per_month_ap["lightgbm"]
+        },
+        "pooled_pr_auc_with": test_results_05["lightgbm"]["average_precision"],
+        "pooled_pr_auc_without": test_results_05[ABLATION_NAME]["average_precision"],
     }
-
-    # Approximate CV for ensemble from mean of component CV scores
-    cv_results[ens_name] = {
-        metric: {
-            "mean": float(np.mean([cv_results[m][metric]["mean"] for m in ["catboost", "lightgbm", "xgboost"]])),
-            "std": float(np.mean([cv_results[m][metric]["std"] for m in ["catboost", "lightgbm", "xgboost"]])),
-            "folds": [
-                float(np.mean([cv_results[m][metric]["folds"][i] for m in ["catboost", "lightgbm", "xgboost"]]))
-                for i in range(args.cv_folds)
-            ],
+    champ_pool = pooled_probs_store[champion_name]
+    monthly_calibration = {}
+    for m in scored_months:
+        mask = month_test_pool == m
+        monthly_calibration[str(m)] = {
+            "rows": int(mask.sum()),
+            "actual_fraud_rate": float(y_test_pool[mask].mean()),
+            "mean_predicted_probability": float(champ_pool[mask].mean()),
+            "champion_pr_auc": per_month_ap[champion_name][str(m)],
         }
-        for metric in cv_results["xgboost"]
+    hist_months = pd.Series(labels).groupby(months_all).mean()
+    seasonality = {
+        "monthly_fraud_rate_2025": {str(int(k)): float(v) for k, v in hist_months.items()},
+        "monthly_calibration_champion": monthly_calibration,
+        "calendar_ablation_lightgbm": ablation,
+        "regime_checks_by_test_month": {str(k): v for k, v in regime_checks.items()},
+        "limitation": (
+            "Only one year (2025) is available: December and a generic 'holiday effect' are not separable and "
+            "no month other than December shows a distinct seasonal regime. Calendar features can express the "
+            "December uplift but cannot be validated out-of-time for any other season."
+        ),
     }
 
-    # Chronological evaluation for ensemble
-    fresh_c = build_models(args.seed, args.n_estimators, args.n_jobs)
-    voting_c = VotingClassifier(
-        estimators=[
-            ("catboost", fresh_c["catboost"]),
-            ("lightgbm", fresh_c["lightgbm"]),
-            ("xgboost", fresh_c["xgboost"]),
-        ],
-        voting="soft",
-    )
-    voting_c.fit(chrono_train_x, chrono_train_y)
-    c_probs = voting_c.predict_proba(chrono_test_x)[:, 1]
-    chrono_results[ens_name] = calculate_metrics(chrono_test_y, c_probs, (c_probs >= 0.50).astype(np.int32))
-
-    ens_path = args.models_dir / f"{ens_name}_fraud_model_cv.joblib"
-    joblib.dump(voting_clf, ens_path)
-    ens_lat = measure_inference_latency_ms(voting_clf, test_x)
-    operational_tradeoffs[ens_name] = {
-        "train_time_sec": round(ens_train_sec, 2),
-        "artifact_size_kb": round(ens_path.stat().st_size / 1024.0, 1),
-        **ens_lat,
-    }
-    print(
-        f"     {ens_name}: Holdout PR-AUC={test_results_05[ens_name]['average_precision']:.4f} | "
-        f"ROC-AUC={test_results_05[ens_name]['roc_auc']:.4f} | Brier={test_results_05[ens_name]['brier_score']:.5f} | "
-        f"Chrono PR-AUC={chrono_results[ens_name]['average_precision']:.4f} | p50={ens_lat['p50_ms']:.2f}ms"
-    )
-
-    # [4/7] Select Champion Model (best non-baseline model balancing PR-AUC, Brier & latency)
-    candidate_names = [m for m in test_results_05 if m != "naive_baseline"]
-    champion_name = max(
-        candidate_names,
-        key=lambda m: (test_results_05[m]["average_precision"], -test_results_05[m]["brier_score"]),
-    )
-    print(f"[4/7] Selected Champion Model: {champion_name} (PR-AUC={test_results_05[champion_name]['average_precision']:.4f})")
-
-    # Export champion copy as champion_fraud_model_cv.joblib
-    champion_model = fitted_models[champion_name]
-    joblib.dump(champion_model, args.models_dir / "champion_fraud_model_cv.joblib")
-
-    # [5/7] Slice-based Error Analysis on Champion Model
-    print(f"[5/7] Running slice-based error analysis for {champion_name}...")
-    champ_probs = model_probs[champion_name]
-    champ_preds = (champ_probs >= 0.50).astype(np.int32)
+    champ_preds_05 = (champ_pool >= 0.5).astype(np.int32)
     slice_analysis = {}
     for slice_col in ["cidade_regiao", "device_type", "tipo_estabelecimento", "turno"]:
         slice_analysis[slice_col] = {}
-        for val, _ in test_raw.groupby(slice_col):
-            mask = (test_raw[slice_col] == val).to_numpy()
-            y_s = test_y[mask]
-            pred_s = champ_preds[mask]
+        for val in sorted(raw_test_pool[slice_col].astype(str).unique()):
+            mask = (raw_test_pool[slice_col].astype(str) == val).to_numpy()
+            y_s, pred_s = y_test_pool[mask], champ_preds_05[mask]
             slice_analysis[slice_col][str(val)] = {
                 "count": int(mask.sum()),
                 "fraud_count": int(y_s.sum()),
@@ -698,36 +879,100 @@ def main():
                 "f1_at_0_5": float(f1_score(y_s, pred_s, zero_division=0)),
             }
 
-    # Feature importance from LightGBM / XGBoost
+    # ------------------------------------------------------------------------------------------
+    # [6/8] Legacy (optimistic) random 80/20 protocol for 3 models, to quantify the gap
+    # ------------------------------------------------------------------------------------------
+    legacy = {}
+    if not args.skip_legacy:
+        log("[6/8] Legacy random stratified 80/20 (OPTIMISTIC: random split, threshold tuned on test)...")
+        params_legacy = fit_domain_params(dataset)
+        x_leg = engineer_features(dataset, params_legacy)
+        xd, xt, yd, yt = train_test_split(x_leg, labels, test_size=0.20, random_state=args.seed, stratify=labels)
+        leg_models = build_models(args.seed, args.n_estimators, args.n_jobs)
+        for name in ["logistic_regression", "xgboost", "lightgbm"]:
+            est = leg_models[name]
+            est.fit(xd, yd)
+            pr = est.predict_proba(xt)[:, 1]
+            thr, _ = find_optimal_f1_threshold(yt, pr)
+            legacy[name] = {
+                "average_precision": float(average_precision_score(yt, pr)),
+                "roc_auc": float(roc_auc_score(yt, pr)),
+                "f1_at_0_5": float(f1_score(yt, (pr >= 0.5).astype(int), zero_division=0)),
+                "f1_at_test_tuned_threshold": float(f1_score(yt, (pr >= thr).astype(int), zero_division=0)),
+                "test_tuned_threshold": thr,
+            }
+            log(f"      legacy {name}: PR-AUC={legacy[name]['average_precision']:.4f} F1@tuned={legacy[name]['f1_at_test_tuned_threshold']:.4f}")
+    else:
+        log("[6/8] Legacy comparison skipped (--skip-legacy)")
+
+    # ------------------------------------------------------------------------------------------
+    # [7/8] Final refit on ALL of 2025 + operational trade-offs + Jan/2026 scoring
+    # ------------------------------------------------------------------------------------------
+    log("[7/8] Refitting all models on ALL of 2025 (production artifacts)...")
+    args.models_dir.mkdir(parents=True, exist_ok=True)
+    args.deliverables_dir.mkdir(parents=True, exist_ok=True)
+    final_params = fit_domain_params(dataset)
+    (args.models_dir / "domain_params.json").write_text(json.dumps(final_params, indent=2) + "\n", encoding="utf-8")
+    x_all = engineer_features(dataset, final_params)
+    final_models = build_models(args.seed, args.n_estimators, args.n_jobs)
+    fitted_models, operational_tradeoffs = {}, {}
+    for name, estimator in final_models.items():
+        t0 = time.perf_counter()
+        estimator.fit(x_all, labels)
+        train_sec = time.perf_counter() - t0
+        make_cpu_portable(estimator)
+        fitted_models[name] = estimator
+        path = args.models_dir / f"{name}_fraud_model_cv.joblib"
+        joblib.dump(estimator, path)
+        operational_tradeoffs[name] = {
+            "train_time_sec": round(train_sec, 2),
+            "artifact_size_kb": round(path.stat().st_size / 1024.0, 1),
+            **measure_inference_latency_ms(estimator, x_all),
+        }
+        log(f"      final fit {name:24s} {train_sec:6.1f}s  {operational_tradeoffs[name]['artifact_size_kb']:.0f} KB  p50={operational_tradeoffs[name]['p50_ms']:.2f}ms")
+    fresh = build_models(args.seed, args.n_estimators, args.n_jobs)
+    voting_clf = VotingClassifier(estimators=[(m, fresh[m]) for m in ENSEMBLE_MEMBERS], voting="soft")
+    t0 = time.perf_counter()
+    voting_clf.fit(x_all, labels)
+    ens_sec = time.perf_counter() - t0
+    make_cpu_portable(voting_clf)
+    fitted_models[ENSEMBLE_NAME] = voting_clf
+    ens_path = args.models_dir / f"{ENSEMBLE_NAME}_fraud_model_cv.joblib"
+    joblib.dump(voting_clf, ens_path)
+    operational_tradeoffs[ENSEMBLE_NAME] = {
+        "train_time_sec": round(ens_sec, 2),
+        "artifact_size_kb": round(ens_path.stat().st_size / 1024.0, 1),
+        **measure_inference_latency_ms(voting_clf, x_all),
+    }
+    champion_model = fitted_models[champion_name]
+    joblib.dump(champion_model, args.models_dir / "champion_fraud_model_cv.joblib")
+    log(f"      champion artifact saved ({champion_name})")
+
     pre = fitted_models["xgboost"].named_steps["preprocessor"]
     cat_names = list(pre.named_transformers_["cat"].get_feature_names_out(CATEGORICAL_FEATURES))
     all_feat_names = ENGINEERED_NUMERIC_FEATURES + cat_names
     xgb_imp = fitted_models["xgboost"].named_steps["classifier"].feature_importances_
     feat_imp_pairs = sorted(zip(all_feat_names, [float(v) for v in xgb_imp]), key=lambda x: -x[1])
 
-    # [6/7] Score January 2026 using Champion Model
     jan_summary = {}
     if args.jan_data.is_file():
-        print(f"[6/7] Scoring January 2026 dataset with champion ({champion_name})...")
+        log(f"[8/8] Scoring January 2026 with champion ({champion_name})...")
         df_jan = pd.read_csv(args.jan_data)
-        jan_features = engineer_features(df_jan)
+        jan_features = engineer_features(df_jan, final_params)
         jan_probs = champion_model.predict_proba(jan_features)[:, 1]
-        opt_th_champ = test_results_optimal[champion_name]["threshold"]
-
         df_jan_out = df_jan.copy()
         df_jan_out["flag_fraude"] = (jan_probs >= 0.50).astype(bool)
         df_jan_out["probabilidade_fraude"] = np.round(jan_probs, 6)
-        df_jan_out["flag_fraude_threshold_otimo"] = (jan_probs >= opt_th_champ).astype(bool)
-        df_jan_out["nivel_risco"] = pd.cut(
-            jan_probs,
-            bins=[-0.01, 0.10, opt_th_champ, 0.50, 1.01],
-            labels=["BAIXO", "MODERADO", "ALTO", "CRITICO"],
-        ).astype(str)
-
+        df_jan_out["flag_fraude_threshold_otimo"] = (jan_probs >= champ_threshold).astype(bool)
+        if 0.10 < champ_threshold < 0.50:
+            edges = [-0.01, 0.10, champ_threshold, 0.50, 1.01]
+        else:
+            log(f"      WARNING: threshold {champ_threshold:.3f} outside (0.10, 0.50); using fixed tier edges 0.10/0.30/0.50")
+            edges = [-0.01, 0.10, 0.30, 0.50, 1.01]
+        df_jan_out["nivel_risco"] = pd.cut(jan_probs, bins=edges, labels=["BAIXO", "MODERADO", "ALTO", "CRITICO"]).astype(str)
         jan_out_path = args.deliverables_dir / "transacoes_jan2026_classificadas.csv"
         df_jan_out.to_csv(jan_out_path, index=False)
-        print(f"      Saved classified Jan-2026 dataset to: {jan_out_path}")
-
+        log(f"      Saved classified Jan-2026 dataset to: {jan_out_path}")
         jan_summary = {
             "champion_model": champion_name,
             "total_transactions": int(len(df_jan_out)),
@@ -735,35 +980,57 @@ def main():
             "flagged_rate_at_0_50": float(df_jan_out["flag_fraude"].mean()),
             "flagged_at_optimal_f1": int(df_jan_out["flag_fraude_threshold_otimo"].sum()),
             "flagged_rate_at_optimal_f1": float(df_jan_out["flag_fraude_threshold_otimo"].mean()),
-            "optimal_f1_threshold": float(opt_th_champ),
+            "optimal_f1_threshold": float(champ_threshold),
             "expected_fraud_volume_sum_probs": float(jan_probs.sum()),
             "expected_fraud_rate_mean_prob": float(jan_probs.mean()),
             "amount_flagged_at_0_50_brl": float(df_jan_out.loc[df_jan_out["flag_fraude"], "valor_transacao"].sum()),
             "amount_flagged_at_optimal_brl": float(df_jan_out.loc[df_jan_out["flag_fraude_threshold_otimo"], "valor_transacao"].sum()),
             "risk_tier_counts": {k: int(v) for k, v in df_jan_out["nivel_risco"].value_counts().to_dict().items()},
+            "sanity": {
+                "jan2025_actual_fraud_rate": float(hist_months.get(1, float("nan"))),
+                "is_december_mean_must_be_0": float(jan_features["is_december"].mean()),
+                "in_regime_share_jan2026": float(jan_features["in_any_fraud_regime"].mean()),
+                "in_regime_share_2025": float(x_all["in_any_fraud_regime"].mean()),
+                "note": "Jan/2026 has no labels; expected volume assumes the model is calibrated out-of-time (see monthly_calibration_champion).",
+            },
         }
+        log(f"      Jan-2026: flagged@0.5={jan_summary['flagged_at_0_50']:,} flagged@opt={jan_summary['flagged_at_optimal_f1']:,} expected_rate={jan_summary['expected_fraud_rate_mean_prob']:.3%}")
 
-    print("[7/7] Saving full evaluation metrics report...")
+    log("[8/8] Saving full evaluation metrics report...")
     report = {
+        "protocol_version": 2,
+        "protocol": {
+            "validation": "rolling_origin_walk_forward",
+            "burn_in_month": fold_months[0],
+            "scored_months": scored_months,
+            "threshold_selection": "walk-forward: F1-optimal on pooled out-of-time predictions of PRIOR months only",
+            "champion_selection": "walk-forward parsimony rule on prior months' PR-AUC: candidates within 1 fold-std of the best are tied; fixed tie-break order lightgbm > xgboost > catboost > hist_gb > random_forest > logistic_regression > ensemble (hardware independent)",
+            "feature_constants": "fit on each fold's training rows only (fit_domain_params)",
+            "final_models": "refit on all 2025 rows after selection; threshold = pooled out-of-time F1 optimum",
+            "regime_definitions_caveat": "Regime rules originate from full-year EDA (design-time hypothesis); only numeric constants are fit train-only.",
+            "bootstrap_note": "Bootstrap CI resamples rows i.i.d. and ignores temporal correlation; treat as optimistic.",
+        },
         "champion_model": champion_name,
+        "walk_forward_champion_by_month": {str(k): v for k, v in wf_champion.items()},
         "dataset_rows": int(len(dataset)),
         "raw_feature_count": len(RAW_INPUT_COLUMNS),
         "engineered_feature_count": len(ENGINEERED_NUMERIC_FEATURES) + len(CATEGORICAL_FEATURES),
         "encoded_feature_count": len(all_feat_names),
         "raw_input_columns": RAW_INPUT_COLUMNS,
         "engineered_numeric_features": ENGINEERED_NUMERIC_FEATURES,
+        "calendar_features": CALENDAR_FEATURES,
         "categorical_features": CATEGORICAL_FEATURES,
+        "domain_params_final": final_params,
         "class_counts": {str(label): int(count) for label, count in zip(*np.unique(labels, return_counts=True))},
         "split_rows": {
-            "development": int(len(development_y)),
-            "test": int(len(test_y)),
-            "chronological_train_jan_oct": int(len(chrono_train_y)),
-            "chronological_test_nov_dec": int(len(chrono_test_y)),
+            "scored_test_rows": int(len(y_test_pool)),
+            "scored_test_fraud": int(y_test_pool.sum()),
+            "folds": fold_info,
         },
         "cross_validation": {
-            "strategy": "stratified_k_fold",
-            "fold_count": args.cv_folds,
-            "development_rows_per_fold": int(len(development_y) / args.cv_folds),
+            "strategy": "rolling_origin_walk_forward",
+            "fold_count": len(scored_months),
+            "fold_months": scored_months,
             "seed": args.seed,
             "threshold": 0.5,
             "metrics": cv_results,
@@ -771,18 +1038,18 @@ def main():
         "test_metrics_at_threshold_0_5": test_results_05,
         "test_metrics_at_optimal_f1_threshold": test_results_optimal,
         "chronological_validation_nov_dec": chrono_results,
+        "december_stress_test": december_results,
         "bootstrap_95ci_test": bootstrap_cis,
         "operational_tradeoffs": operational_tradeoffs,
         "calibration_curves": calibration_curves,
         "slice_analysis_champion_test": slice_analysis,
+        "seasonality": seasonality,
+        "legacy_random_split_optimistic": legacy,
         "top_feature_importances_xgboost": [{"feature": k, "importance": v} for k, v in feat_imp_pairs[:20]],
         "january_2026_forecast": jan_summary,
         "n_estimators": args.n_estimators,
         "seed": args.seed,
-        "execution_environment": {
-            "platform": platform.platform(),
-            "python": platform.python_version(),
-        },
+        "execution_environment": {"platform": platform.platform(), "python": platform.python_version(), "gpu_training": USE_GPU},
         "versions": {
             "python": platform.python_version(),
             "numpy": np.__version__,
@@ -793,10 +1060,9 @@ def main():
             "joblib": joblib.__version__,
         },
     }
-
     report_path = args.models_dir / "fraud_models_cv.metrics.json"
-    report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"Metrics report saved to: {report_path}")
+    report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False, allow_nan=True) + "\n", encoding="utf-8")
+    log(f"DONE. Metrics report saved to: {report_path}")
 
 
 if __name__ == "__main__":
