@@ -1,6 +1,6 @@
-# Added
-.github
-.claude
+# Local AI / migration tool directories
+.github/modernize/
+.claude/
 
 
 # Compiled class files

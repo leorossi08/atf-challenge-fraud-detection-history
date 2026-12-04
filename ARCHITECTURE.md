@@ -1,6 +1,6 @@
 # System and Code Architecture — ATF Fraud Detection Case
 
-**Repository:** https://github.com/leorossi08/atf-challenge-fraud-detection
+**Repository:** https://github.com/leorossi08/atf-challenge-fraud-detection-history
 
 This document presents the architecture diagrams of the event-driven system (Kafka + Microservices + FastAPI + React) and the structure of the code and the remote training flow on Google Colab (`colab-cli`).
 
@@ -84,9 +84,8 @@ sequenceDiagram
 
 ```mermaid
 graph TD
-    ROOT["atf-fraud-detection-case/"]
+    ROOT["atf-challenge-fraud-detection-history/"]
     ROOT --> NB["Case_Fraude_Desenvolvimento.ipynb\n(Single executable notebook)"]
-    ROOT --> ZIP["Entrega_Case_Fraude_Jan2026.zip\n(Official delivery package)"]
     ROOT --> CMP["compose.yaml\n(6 containers: Kafka, PG, GW, FA, ML, UI)"]
 
     ROOT --> SVC["services/"]
@@ -100,5 +99,5 @@ graph TD
 
     ROOT --> MOD["models/\n• champion_fraud_model_cv.joblib (+ 8 model artifacts)\n• domain_params.json\n• fraud_models_cv.metrics.json"]
 
-    ROOT --> DEL["deliverables/\n• transacoes_jan2026_classificadas.csv\n• Apresentacao_Case_Fraude_Jan2026.pdf\n• figures/fig1..fig6.png"]
+    ROOT --> DEL["deliverables/\n• transacoes_jan2026_classificadas.csv\n• figures/system_architecture.png & fig1..fig6.png"]
 ```

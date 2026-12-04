@@ -4,7 +4,7 @@ This guide explains how to start the full architecture (React Dashboard + Spring
 
 ## 1. Prerequisites and Artifact Check (`.joblib`)
 
-From the root of the `atf-fraud-detection-case` repository:
+From the root of the `atf-challenge-fraud-detection-history` repository:
 
 ```bash
 test -f models/champion_fraud_model_cv.joblib
@@ -14,7 +14,7 @@ test -f models/logistic_regression_fraud_model_cv.joblib
 test -f models/domain_params.json
 test -f models/fraud_models_cv.metrics.json
 test -f Case_Fraude_Desenvolvimento.ipynb
-test -f Entrega_Case_Fraude_Jan2026.zip
+test -f deliverables/transacoes_jan2026_classificadas.csv
 ```
 
 ## 2. Retrain on Colab (optional) and Follow the Log
